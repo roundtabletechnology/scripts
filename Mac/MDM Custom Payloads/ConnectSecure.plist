@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+	<dict>
+		<key>PayloadContent</key>
+		<array>
+			<dict>
+				<key>PayloadDisplayName</key>
+				<string>Privacy Preferences Policy Control</string>
+				<key>PayloadIdentifier</key>
+				<string>com.connectsecure.pppc.1A16BE61-9B41-449A-B2E4-4633889B9643</string>
+				<key>PayloadType</key>
+				<string>com.apple.TCC.configuration-profile-policy</string>
+				<key>PayloadUUID</key>
+				<string>1A16BE61-9B41-449A-B2E4-4633889B9643</string>
+				<key>PayloadVersion</key>
+				<integer>1</integer>
+				<key>Services</key>
+				<dict>
+					<key>SystemPolicyAllFiles</key>
+					<array>
+						<dict>
+							<key>Allowed</key>
+							<integer>1</integer>
+							<key>CodeRequirement</key>
+							<string>identifier "com.connectsecure.cybercnsagent" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = Y2CU98MAB5</string>
+							<key>Identifier</key>
+							<string>com.connectsecure.cybercnsagent</string>
+							<key>IdentifierType</key>
+							<string>bundleID</string>
+							<key>StaticCode</key>
+							<integer>0</integer>
+						</dict>
+					</array>
+				</dict>
+			</dict>
+			<dict>
+				<key>PayloadDisplayName</key>
+				<string>Service Management - Managed Login Items</string>
+				<key>PayloadIdentifier</key>
+				<string>com.apple.servicemanagement.1A16BE61-9B41-449A-B2E4-772S33DD9K2Q</string>
+				<key>PayloadType</key>
+				<string>com.apple.servicemanagement</string>
+				<key>PayloadUUID</key>
+				<string>1A16BE61-9B41-449A-B2E4-772SD8DD9K2Q</string>
+				<key>PayloadVersion</key>
+				<integer>1</integer>
+				<key>Rules</key>
+				<array>
+					<dict>
+						<key>RuleType</key>
+						<string>TeamIdentifier</string>
+						<key>RuleValue</key>
+						<string>Y2CU98MAB5</string>
+					</dict>
+				</array>
+			</dict>
+		</array>
+		<key>PayloadDescription</key>
+		<string>ConnectSecure Full Disk Access PPPC</string>
+		<key>PayloadDisplayName</key>
+		<string>ConnectSecure Settings</string>
+		<key>PayloadIdentifier</key>
+		<string>com.connectsecure.profile.40419111-15FE-4F03-8608-16FD761BA877_2b5448b3-41db-4ec5-bd62-6095069adf5f</string>
+		<key>PayloadScope</key>
+		<string>System</string>
+		<key>PayloadType</key>
+		<string>Configuration</string>
+		<key>PayloadUUID</key>
+		<string>2b5448b3-41db-4ec5-bd62-6095069adf5f</string>
+		<key>PayloadVersion</key>
+		<integer>1</integer>
+	</dict>
+</plist>

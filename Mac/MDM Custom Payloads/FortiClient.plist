@@ -1,0 +1,330 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+	<dict>
+		<key>PayloadContent</key>
+		<array>
+			<dict>
+				<key>PayloadDisplayName</key>
+				<string>Privacy Preferences</string>
+				<key>PayloadOrganization</key>
+				<string>Fortinet</string>
+				<key>PayloadDescription</key>
+				<string>Configures Privacy Preferences Policy Control settings for FortiClient</string>
+				<key>PayloadIdentifier</key>
+				<string>5EF9C4F3-292A-4D7F-8B0B-30D3C48EAE9C</string>
+				<key>PayloadUUID</key>
+				<string>5EF9C4F3-292A-4D7F-8B0B-30D3C48EAE9C</string>
+				<key>PayloadEnabled</key>
+				<true/>
+				<key>PayloadType</key>
+				<string>com.apple.TCC.configuration-profile-policy</string>
+				<key>PayloadVersion</key>
+				<integer>1</integer>
+				<key>Services</key>
+				<dict>
+					<key>SystemPolicyAllFiles</key>
+					<array>
+						<dict>
+							<key>Identifier</key>
+							<string>com.fortinet.forticlient.macos.antivirus</string>
+							<key>CodeRequirement</key>
+							<string>anchor apple generic and identifier "com.fortinet.forticlient.macos.antivirus" and (certificate leaf[field.1.2.840.113635.100.6.1.9] /* exists */ or certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = AH4XFXJ7DK)</string>
+							<key>IdentifierType</key>
+							<string>bundleID</string>
+							<key>StaticCode</key>
+							<integer>0</integer>
+							<key>Allowed</key>
+							<integer>1</integer>
+						</dict>
+						<dict>
+							<key>Identifier</key>
+							<string>com.fortinet.FortiClient</string>
+							<key>CodeRequirement</key>
+							<string>identifier "com.fortinet.FortiClient" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = AH4XFXJ7DK</string>
+							<key>IdentifierType</key>
+							<string>bundleID</string>
+							<key>StaticCode</key>
+							<integer>0</integer>
+							<key>Allowed</key>
+							<integer>1</integer>
+						</dict>
+						<dict>
+							<key>Allowed</key>
+							<true/>
+							<key>CodeRequirement</key>
+							<string>identifier fcaptmon and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = AH4XFXJ7DK</string>
+							<key>Comment</key>
+							<string/>
+							<key>Identifier</key>
+							<string>/Library/Application Support/Fortinet/FortiClient/bin/fcaptmon</string>
+							<key>IdentifierType</key>
+							<string>path</string>
+						</dict>
+						<dict>
+							<key>Allowed</key>
+							<true/>
+							<key>CodeRequirement</key>
+							<string>identifier fctservctl2 and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = AH4XFXJ7DK</string>
+							<key>Comment</key>
+							<string/>
+							<key>Identifier</key>
+							<string>/Library/Application Support/Fortinet/FortiClient/bin/fctservctl2</string>
+							<key>IdentifierType</key>
+							<string>path</string>
+						</dict>
+					</array>
+				</dict>
+			</dict>
+			<dict>
+				<key>PayloadDisplayName</key>
+				<string>VPN Extension</string>
+				<key>PayloadOrganization</key>
+				<string>Fortinet</string>
+				<key>PayloadDescription</key>
+				<string>VPN Extension for FortiClient</string>
+				<key>PayloadIdentifier</key>
+				<string>49B16BB7-F46E-4E9D-845B-DC515875B628</string>
+				<key>PayloadUUID</key>
+				<string>49B16BB7-F46E-4E9D-845B-DC515875B628</string>
+				<key>PayloadEnabled</key>
+				<true/>
+				<key>PayloadType</key>
+				<string>com.apple.system-extension-policy</string>
+				<key>PayloadVersion</key>
+				<integer>1</integer>
+				<key>AllowedSystemExtensions</key>
+				<dict>
+					<key>AH4XFXJ7DK</key>
+					<array>
+						<string>com.fortinet.forticlient.macos.vpn.nwextension</string>
+					</array>
+				</dict>
+			</dict>
+			<dict>
+				<key>PayloadDisplayName</key>
+				<string>Webfilter Extension</string>
+				<key>PayloadOrganization</key>
+				<string>Fortinet</string>
+				<key>PayloadDescription</key>
+				<string>Webfilter Extension for FortiClient</string>
+				<key>PayloadIdentifier</key>
+				<string>1A853DDB-37AB-4D4F-B74D-15197FEF6423</string>
+				<key>PayloadUUID</key>
+				<string>1A853DDB-37AB-4D4F-B74D-15197FEF6423</string>
+				<key>PayloadEnabled</key>
+				<true/>
+				<key>PayloadType</key>
+				<string>com.apple.system-extension-policy</string>
+				<key>PayloadVersion</key>
+				<integer>1</integer>
+				<key>AllowedSystemExtensions</key>
+				<dict>
+					<key>AH4XFXJ7DK</key>
+					<array>
+						<string>com.fortinet.forticlient.macos.webfilter</string>
+					</array>
+				</dict>
+			</dict>
+			<dict>
+				<key>PayloadDisplayName</key>
+				<string>Proxy Extension</string>
+				<key>PayloadOrganization</key>
+				<string>Fortinet</string>
+				<key>PayloadDescription</key>
+				<string>Proxy Extension for FortiClient</string>
+				<key>PayloadIdentifier</key>
+				<string>2B853DDB-77AB-4D9F-B74E-15197FEF6738</string>
+				<key>PayloadUUID</key>
+				<string>2B853DDB-77AB-4D9F-B74E-15197FEF6738</string>
+				<key>PayloadEnabled</key>
+				<true/>
+				<key>PayloadType</key>
+				<string>com.apple.system-extension-policy</string>
+				<key>PayloadVersion</key>
+				<integer>1</integer>
+				<key>AllowedSystemExtensions</key>
+				<dict>
+					<key>AH4XFXJ7DK</key>
+					<array>
+						<string>com.fortinet.forticlient.macos.proxy</string>
+					</array>
+				</dict>
+			</dict>
+			<dict>
+				<key>PayloadDisplayName</key>
+				<string>VPN Payload</string>
+				<key>PayloadOrganization</key>
+				<string>Fortinet</string>
+				<key>PayloadDescription</key>
+				<string/>
+				<key>PayloadEnabled</key>
+				<true/>
+				<key>PayloadIdentifier</key>
+				<string>F4DF7F27-3D0A-421E-94E7-66D44EB74323</string>
+				<key>PayloadUUID</key>
+				<string>F4DF7F27-3D0A-421E-94E7-66D44EB74323</string>
+				<key>PayloadType</key>
+				<string>com.apple.vpn.managed</string>
+				<key>PayloadVersion</key>
+				<integer>1</integer>
+				<key>UserDefinedName</key>
+				<string>FortiClient VPN Tunnel</string>
+				<key>VPNType</key>
+				<string>VPN</string>
+				<key>VPNSubType</key>
+				<string>com.fortinet.forticlient.macos.vpn</string>
+				<key>VPN</key>
+				<dict>
+					<key>AuthenticationMethod</key>
+					<string>Password</string>
+					<key>IncludeAllNetworks</key>
+					<integer>0</integer>
+					<key>ProviderBundleIdentifier</key>
+					<string>com.fortinet.forticlient.macos.vpn.nwextension</string>
+					<key>ProviderDesignatedRequirement</key>
+					<string>identifier "com.fortinet.forticlient.macos.vpn.nwextension" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = AH4XFXJ7DK</string>
+					<key>ProviderType</key>
+					<string>packet-tunnel</string>
+					<key>RemoteAddress</key>
+					<string>(LocalVPN)</string>
+				</dict>
+			</dict>
+			<dict>
+				<key>PayloadDisplayName</key>
+				<string>Web Content Filter Payload</string>
+				<key>PayloadOrganization</key>
+				<string>Fortinet</string>
+				<key>PayloadDescription</key>
+				<string/>
+				<key>PayloadEnabled</key>
+				<true/>
+				<key>PayloadIdentifier</key>
+				<string>283F4BF0-788A-4435-9B62-3E00896358D7</string>
+				<key>PayloadUUID</key>
+				<string>283F4BF0-788A-4435-9B62-3E00896358D7</string>
+				<key>PayloadType</key>
+				<string>com.apple.webcontent-filter</string>
+				<key>PayloadVersion</key>
+				<integer>1</integer>
+				<key>PluginBundleID</key>
+				<string>com.fortinet.forticlient.macos</string>
+				<key>UserDefinedName</key>
+				<string>Fortinet Content Filter</string>
+				<key>FilterDataProviderBundleIdentifier</key>
+				<string>com.fortinet.forticlient.macos.webfilter</string>
+				<key>FilterDataProviderDesignatedRequirement</key>
+				<string>identifier "com.fortinet.forticlient.macos.webfilter" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = AH4XFXJ7DK</string>
+				<key>FilterGrade</key>
+				<string>inspector</string>
+				<key>FilterPackets</key>
+				<false/>
+				<key>FilterSockets</key>
+				<true/>
+				<key>FilterType</key>
+				<string>Plugin</string>
+			</dict>
+			<dict>
+				<key>PayloadDisplayName</key>
+				<string>Proxy Payload</string>
+				<key>PayloadOrganization</key>
+				<string>Fortinet</string>
+				<key>PayloadDescription</key>
+				<string/>
+				<key>PayloadEnabled</key>
+				<true/>
+				<key>PayloadIdentifier</key>
+				<string>783F4BF0-188A-4735-8B62-7E01896358E6</string>
+				<key>PayloadUUID</key>
+				<string>783F4BF0-188A-4735-8B62-7E01896358E6</string>
+				<key>PayloadType</key>
+				<string>com.apple.proxy.http.global</string>
+				<key>PayloadVersion</key>
+				<integer>1</integer>
+				<key>PluginBundleID</key>
+				<string>com.fortinet.forticlient.macos</string>
+				<key>UserDefinedName</key>
+				<string>Fortinet Proxy</string>
+				<key>FilterDataProviderBundleIdentifier</key>
+				<string>com.fortinet.forticlient.macos.proxy</string>
+				<key>FilterDataProviderDesignatedRequirement</key>
+				<string>identifier "com.fortinet.forticlient.macos.proxy" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = AH4XFXJ7DK</string>
+				<key>FilterGrade</key>
+				<string>inspector</string>
+				<key>FilterPackets</key>
+				<false/>
+				<key>FilterSockets</key>
+				<true/>
+				<key>FilterType</key>
+				<string>Plugin</string>
+			</dict>
+			<dict>
+				<key>PayloadCertificateFileName</key>
+				<string>FortiClient DNS Root.cer</string>
+				<key>PayloadContent</key>
+				<data> MIIEkDCCAvigAwIBAgIRAMoedyMP4hQcoCzRH7n8ozMwDQYJKoZIhvcNAQELBQAwYDELMAkGA1UEBhMCVVMxCzAJBgNVBAgTAkNBMRIwEAYDVQQHEwlTdW5ueXZhbGUxETAPBgNVBAoTCEZvcnRpbmV0MR0wGwYDVQQDExRGb3J0aUNsaWVudCBETlMgUm9vdDAeFw0yMjA0MjkxODQyNTVaFw0zMjA0MjkxODQyNTVaMGAxCzAJBgNVBAYTAlVTMQswCQYDVQQIEwJDQTESMBAGA1UEBxMJU3Vubnl2YWxlMREwDwYDVQQKEwhGb3J0aW5ldDEdMBsGA1UEAxMURm9ydGlDbGllbnQgRE5TIFJvb3QwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQDuhDILgeV9h22CKDVeSNEALTr1gwCI43e0o1PrBOb+E0YvwCWM5keEGDnAXrvMLub4XpWEnlC5O2b8Ql+AUX+P1ZxcgujSqV0gNVcBVsyE7EhElIhjN31lC8swQEUkLX7xgK9WWfFX+UjZkCO/152K6f0RO+8hRMf3HOgaxdqCbIjeK1pDrTnpVt14pfI1Bgi5cI0+3oltoiOYmx527Qldz6G9hnbuAYFNPBB+pUjaDG47SwKj5BFYhFf/eAsj8L2VKeYx0J9fXi7FH+ohRLp3oXAWyaFhtpCR6LnsAogkkoSGI1eVCd7Zg449gwmyWw/yYPrZLWdPZn4t65Kz4ZzCiLLN1DnKag8kVZnbx9fvvBOqbNnvSJkz1CQrvGbi8LqTkqEafwKX0AMaKQ+cVXBMtVCWkQtrLY8aMzSM6K8+BG35eSVX+fiqdZ0pvsNpDhnsHV/+xC8UlddiqT0RAR+1CcXLALE4+HVz02oZsOOy2ZbanzIynsj6hiUbt6aRMgsCAwEAAaNFMEMwDgYDVR0PAQH/BAQDAgIEMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFL+NpCLYF3opOSweBljeI81hD/jSMA0GCSqGSIb3DQEBCwUAA4IBgQDjR/S5xE1ke4ZBkhi37K3ZcxO2orscU0+HDCPZAjMoWWjvaMqZAEGLYGdRL99pyupHLIMUjCQ9paPB7CjPhTx9IPXCES2Pv6knxsR3hI5/Fg6ZH7Renb1OhyoqzPbuoRFJb6Ey03S/ftOsJmYG34ub2VpuDVngtIGPbozI3D6JCqMQnsUoaWJ0xD6cDQa6iIHScfEJcRjUfK27hC7+Bj0WjnvRrAofBO1UOfwwzhTPFzqDBdzUsP5C4/o+RD2f/tp8cPOqssAvsgZknML08kE9bXWEKh/ocKVMcKCkbnFzE/nWObhCGN+mjeypbmHX9KO97PfMWl9I26KZNL4kNCph/6hTYvqyGP+SJs/UZiwt4JLMuujjDqnPkpzz/8YLnjc5+NoR7qwAFMRM0oGJtWVu0u42COYFqutcj4ULmgmZaLt/fBT6IGZfOtRsylT9wwnoasF2gHV6992RhnZaLsc6ouewxwDkM9x0MYXNPcYvlyry3+KM4zVoAWkXPxAotYE= </data>
+				<key>PayloadDescription</key>
+				<string>Adds a CA root certificate</string>
+				<key>PayloadDisplayName</key>
+				<string>FortiClient DNS Root</string>
+				<key>PayloadIdentifier</key>
+				<string>com.apple.security.root.8266F0E2-CB10-47F0-AE1D-B2BBF2C77A66</string>
+				<key>PayloadType</key>
+				<string>com.apple.security.root</string>
+				<key>PayloadUUID</key>
+				<string>8266F0E2-CB10-47F0-AE1D-B2BBF2C77A66</string>
+				<key>PayloadVersion</key>
+				<integer>1</integer>
+			</dict>
+			<dict>
+				<key>PayloadCertificateFileName</key>
+				<string>EMS_ZTNA_CA.cer</string>
+				<key>PayloadContent</key>
+				<data> MIID8DCCAtigAwIBAgIUC5wJJuDtNUT4Ztro0Wh3dvmZ9I4wDQYJKoZIhvcNAQELBQAwgY8xCzAJBgNVBAYTAkNBMRMwEQYDVQQIEwpDYWxpZm9ybmlhMRIwEAYDVQQHEwlTdW5ueXZhbGUxETAPBgNVBAoTCEZvcnRpbmV0MSkwJwYDVQQLEyAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEZMBcGA1UEAxMQRkNURU1TODgyMzA5MDAyNjAeFw0yMzAxMTkxOTM1NDBaFw00ODAxMTMxOTM1NDBaMIGPMQswCQYDVQQGEwJDQTETMBEGA1UECBMKQ2FsaWZvcm5pYTESMBAGA1UEBxMJU3Vubnl2YWxlMREwDwYDVQQKEwhGb3J0aW5ldDEpMCcGA1UECxMgMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAxGTAXBgNVBAMTEEZDVEVNUzg4MjMwOTAwMjYwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQCfwQ6B2Mr2krOCQaL1V/QNR+fJXcHMoHVBZ6b00PM+h/KvmAr/7WgA38xBeGkIw9s0CDq/rVDs1KPEtMglqbCuUMJnv3x0mSTqBx68PUKMnkfoRfnYUdBRdlt4jt0YvpLygqgFyRFFVmH2EXKx1H8OBw6qzxFOcoB/r8TIKGpiE/ZNdKhA9WoY5Q6Hk1BqH4B3Kzhw0Yn7/nbLkaSsJaN3cEOKDN6lDOGa5okG/XBVWC2sxstOBbsTYXuJGnPlwHZfkXIPgiLK3jTzmUnSfWA7WRrTQLnO94N45ZjhP+l1uSpNNbztM072uMH67pkNnC44p5tzeZvFqNyyh4kER1+bAgMBAAGjQjBAMA4GA1UdDwEB/wQEAwIBBjAPBgNVHRMBAf8EBTADAQH/MB0GA1UdDgQWBBQJDjiYqdbODQghN+DtAVZVKrgQAjANBgkqhkiG9w0BAQsFAAOCAQEAnHobgU+He+rBDkjjAFJwi1hPb6g5qphG/Xv/MvOYWoE5fCMu7ZaBkpspALMLO2/D/1YguJwFIQc2nW+xhMbVc/aOGdChbZ2wtR+UU3R2YTzVyS5uhflWKWu4kNlAigKjtHTK9ZzFRwihon+RW00XJBSdMzMoKdXWdlzwL2Ue+JugS1YyvsvYbADByek4kixgn3opub90Sbumwy+mMRu7O1QAPmcxLmUfZl0XFqQxgTuh0lZIfsxvmyOTjrdtexsTTtWlcS8YHnPEEtkMtHlfTkNl+3mONFjU0VQMYiTgSFwQ9/5FD8DlMUrj1+kP8F3lGJvFEl0M6P8Ewhl7KcUQrQ== </data>
+				<key>PayloadDescription</key>
+				<string>Adds a CA root certificate</string>
+				<key>PayloadDisplayName</key>
+				<string>EMS ZTNA CA CERTIFICATE</string>
+				<key>PayloadIdentifier</key>
+				<string>com.apple.security.root.1255DA5E-C9F1-4FBF-9967-4000DDF1DFC5</string>
+				<key>PayloadType</key>
+				<string>com.apple.security.root</string>
+				<key>PayloadUUID</key>
+				<string>1255DA5E-C9F1-4FBF-9967-4000DDF1DFC5</string>
+				<key>PayloadVersion</key>
+				<integer>1</integer>
+			</dict>
+			<dict>
+				<key>PayloadDisplayName</key>
+				<string>Service Management - Managed Login Items</string>
+				<key>PayloadIdentifier</key>
+				<string>com.apple.servicemanagement.1255DA5E-C9F1-4FBF-9967-38D2COT89R33</string>
+				<key>PayloadType</key>
+				<string>com.apple.servicemanagement</string>
+				<key>PayloadUUID</key>
+				<string>1255DA5E-C9F1-4FBF-9967-38D2COT89R33</string>
+				<key>PayloadVersion</key>
+				<integer>1</integer>
+				<key>Rules</key>
+				<array>
+					<dict>
+						<key>RuleType</key>
+						<string>TeamIdentifier</string>
+						<key>RuleValue</key>
+						<string>AH4XFXJ7DK</string>
+					</dict>
+				</array>
+			</dict>
+		</array>
+		<key>PayloadUUID</key>
+		<string>44a9f433-c68e-4e5a-946f-5ab529ce96ca</string>
+		<key>PayloadIdentifier</key>
+		<string>com.ninjaone.custom.payload.44a9f433-c68e-4e5a-946f-5ab529ce96ca</string>
+		<key>PayloadDisplayName</key>
+		<string>FortiClient VPN mobileconfig</string>
+		<key>PayloadType</key>
+		<string>Configuration</string>
+		<key>PayloadVersion</key>
+		<integer>1</integer>
+	</dict>
+</plist>
