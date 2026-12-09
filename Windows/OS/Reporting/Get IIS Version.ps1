@@ -37,29 +37,41 @@
     the activity log only. Field value examples:
       Not installed
       IIS 10.0 [Active]
-      IIS 10.0 [Installed]
+      IIS 7.5 [Installed]
       IIS 10.0 [Leftover]
       IIS 10.0 Express [Installed]
       IIS 10.0 [Active]; IIS 10.0 Express [Installed]
 
 .NOTES
     Designed for NinjaOne RMM deployment at SYSTEM level. Also runs directly with
-    Administrator rights. Compatible with Windows PowerShell 3.0 through 5.1 and
-    PowerShell 7, Windows Server 2012 and later, and Windows 10/11. Works from
-    32-bit PowerShell on 64-bit Windows (reads the 64-bit registry and System32).
+    Administrator rights.
 
-    No #Requires -RunAsAdministrator: PowerShell 3.0 (the default on Server
-    2012) cannot parse it and the script would not run at all. The
-    Administrator check is done at runtime instead.
+    Compatible with Windows PowerShell 2.0 through 5.1 and PowerShell 7, so it
+    runs on the default PowerShell of Windows Server 2008 R2 (2.0), Server 2012
+    (3.0), Server 2012 R2 (4.0), Server 2016 and later (5.1), and Windows 10/11.
+    Keep it that way when editing:
+      - No Requires statement of any kind, not even inside a one-line comment:
+        PowerShell 2.0 treats a line comment starting with the word "requires"
+        as a real Requires statement and refuses to run the script. The
+        Administrator check is done at runtime instead.
+      - No Get-CimInstance, Get-Content -Raw, [PSCustomObject], module
+        auto-loading, or .NET 4 APIs without a fallback.
 
-    Use a Text custom field (default name iisInstalled).
+    32-bit PowerShell on 64-bit Windows reads the real System32 (Sysnative). On
+    PowerShell 3.0+ it also reads the 64-bit registry. On PowerShell 2.0 the
+    registry is read through the process's own view, which is complete from
+    64-bit PowerShell (the NinjaOne default).
+
+    Use a Text custom field (default name iisInstalled). The field is written
+    with Ninja-Property-Set, falling back to ninjarmm-cli.exe.
 
     Environment Variables (NinjaOne / RMM):
       NINJA_FIELD_NAME - (optional) Custom field to write the result into.
                          Defaults to "iisInstalled". Set to empty to skip.
 
     Exit codes: 0 = audit completed (whether or not IIS was found),
-                1 = the audit failed (field set to "Failed audit").
+                1 = the audit failed (field set to "Failed audit"), or the
+                    script was not run as Administrator / SYSTEM.
 
 .EXAMPLE
     .\Get IIS Version.ps1
@@ -97,8 +109,8 @@ function Write-Log {
     }
 }
 
-# Runtime Administrator check (SYSTEM counts as Administrator). Replaces
-# #Requires -RunAsAdministrator, which PowerShell 3.0 cannot parse.
+# Administrator check at runtime (SYSTEM counts as Administrator); see NOTES
+# for why it is done here and not at the top of the script.
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     Write-Log 'This script must run as Administrator or SYSTEM.' 'Error'
@@ -106,80 +118,116 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 }
 
 # ------------------------------------------------------------------------------
+# Platform
+# ------------------------------------------------------------------------------
+
+# A 32-bit process has 4-byte pointers, and the Sysnative alias exists only for
+# 32-bit processes on 64-bit Windows. (Not [Environment]::Is64Bit*, which needs
+# .NET 4, and not PROCESSOR_ARCHITEW6432, which a 64-bit process can inherit
+# from a 32-bit parent.)
+$Is32On64  = ([IntPtr]::Size -eq 4) -and (Test-Path -LiteralPath (Join-Path $env:windir 'Sysnative'))
+$Is64BitOS = $Is32On64 -or ([IntPtr]::Size -eq 8)
+
+# Real System32 even when running as 32-bit PowerShell on 64-bit Windows.
+$System32 = if ($Is32On64) { Join-Path $env:windir 'Sysnative' } else { Join-Path $env:windir 'System32' }
+
+# Registry views (OpenBaseKey) need .NET 4, i.e. PowerShell 3.0 or later.
+$HasRegistryViews = $null -ne [Microsoft.Win32.RegistryKey].GetMethod('OpenBaseKey')
+
+# ------------------------------------------------------------------------------
 # Helpers
 # ------------------------------------------------------------------------------
 
-# Real System32 even when running as 32-bit PowerShell on 64-bit Windows.
-$System32 = if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
-    Join-Path $env:windir 'Sysnative'
-} else {
-    Join-Path $env:windir 'System32'
+# Open an HKLM subkey read-only, in the 64-bit view by default or the 32-bit
+# (WOW64) view with -Wow64. Returns $null if the key does not exist.
+function Open-HklmKey {
+    param(
+        [string]$SubKey,
+        [switch]$Wow64
+    )
+    if ($HasRegistryViews) {
+        $view = if ($Wow64) { 'Registry32' } else { 'Registry64' }
+        $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', $view)
+        return $base.OpenSubKey($SubKey)
+    }
+
+    # PowerShell 2.0: no registry views; use the explicit Wow6432Node path for
+    # the 32-bit view.
+    if ($Wow64) {
+        if (-not $Is64BitOS) { return $null }   # 32-bit Windows has one view
+        $SubKey = $SubKey -replace '^SOFTWARE\\', 'SOFTWARE\Wow6432Node\'
+    }
+    return [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($SubKey)
 }
 
-# Read all values of an HKLM key from the given registry view (64-bit by default),
-# so results are the same from 32-bit and 64-bit PowerShell. Returns $null if the
-# key does not exist.
+# All values of an HKLM key as a hashtable, or $null if the key does not exist.
 function Get-HklmValues {
     param(
         [string]$SubKey,
-        [Microsoft.Win32.RegistryView]$View = [Microsoft.Win32.RegistryView]::Registry64
+        [switch]$Wow64
     )
-    $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, $View)
+    $key = Open-HklmKey -SubKey $SubKey -Wow64:$Wow64
+    if (-not $key) { return $null }
     try {
-        $key = $base.OpenSubKey($SubKey)
-        if (-not $key) { return $null }
-        try {
-            $values = @{}
-            foreach ($name in $key.GetValueNames()) { $values[$name] = $key.GetValue($name) }
-            return $values
-        } finally { $key.Close() }
-    } finally { $base.Close() }
+        $values = @{}
+        foreach ($name in $key.GetValueNames()) { $values[$name] = $key.GetValue($name) }
+        return $values
+    } finally { $key.Close() }
 }
 
-# Names of the subkeys of an HKLM key in the given registry view.
+# Names of the subkeys of an HKLM key (empty if the key does not exist).
 function Get-HklmSubKeyNames {
     param(
         [string]$SubKey,
-        [Microsoft.Win32.RegistryView]$View
+        [switch]$Wow64
     )
-    $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, $View)
-    try {
-        $key = $base.OpenSubKey($SubKey)
-        if (-not $key) { return @() }
-        try { return $key.GetSubKeyNames() } finally { $key.Close() }
-    } finally { $base.Close() }
+    $key = Open-HklmKey -SubKey $SubKey -Wow64:$Wow64
+    if (-not $key) { return }
+    try { return $key.GetSubKeyNames() } finally { $key.Close() }
 }
 
 # Is the IIS web server role / feature installed?
 # Returns @{ Installed = $true/$false/$null; Source = '...' }. $null = unknown.
 function Get-IisRoleState {
-    # Windows Server: ServerManager module
+    # Windows Server: ServerManager module. PowerShell 2.0 (Server 2008 R2) does
+    # not auto-load modules, so import it explicitly.
+    if (-not (Get-Command 'Get-WindowsFeature' -ErrorAction SilentlyContinue)) {
+        try { Import-Module ServerManager -ErrorAction Stop } catch { }
+    }
     if (Get-Command 'Get-WindowsFeature' -ErrorAction SilentlyContinue) {
         try {
             $feature = Get-WindowsFeature -Name 'Web-Server' -ErrorAction Stop
             if ($feature) {
-                return @{ Installed = ($feature.InstallState -eq 'Installed'); Source = "Server role Web-Server: $($feature.InstallState)" }
+                # Server 2012+ has InstallState; Server 2008 R2 only has Installed.
+                if ($null -ne $feature.InstallState) {
+                    $state = "$($feature.InstallState)"
+                    $installed = ($state -eq 'Installed')
+                } else {
+                    $installed = [bool]$feature.Installed
+                    $state = if ($installed) { 'Installed' } else { 'Not installed' }
+                }
+                return @{ Installed = $installed; Source = "Server role Web-Server: $state" }
             }
         } catch {
             Write-Log "Get-WindowsFeature failed: $($_.Exception.Message)" 'Warn'
         }
     }
 
-    # Windows 10/11, or Server without ServerManager: DISM cmdlets
+    # Windows 8 / Server 2012 and later: DISM cmdlets
     if (Get-Command 'Get-WindowsOptionalFeature' -ErrorAction SilentlyContinue) {
         try {
             $feature = Get-WindowsOptionalFeature -Online -FeatureName 'IIS-WebServerRole' -ErrorAction Stop
             if ($feature) {
-                return @{ Installed = ($feature.State -eq 'Enabled'); Source = "Optional feature IIS-WebServerRole: $($feature.State)" }
+                return @{ Installed = ("$($feature.State)" -eq 'Enabled'); Source = "Optional feature IIS-WebServerRole: $($feature.State)" }
             }
         } catch {
             Write-Log "Get-WindowsOptionalFeature failed: $($_.Exception.Message)" 'Warn'
         }
     }
 
-    # Last resort: dism.exe (English output only)
+    # Last resort: dism.exe (forced to English output so it can be parsed)
     $dism = Join-Path $System32 'dism.exe'
-    if (Test-Path $dism) {
+    if (Test-Path -LiteralPath $dism) {
         try {
             $out = & $dism /English /Online /Get-FeatureInfo /FeatureName:IIS-WebServerRole 2>&1 | Out-String
             if ($out -match 'State\s*:\s*(\S+)') {
@@ -193,22 +241,25 @@ function Get-IisRoleState {
     return @{ Installed = $null; Source = 'Role state unknown (no feature query worked)' }
 }
 
-# IIS sites as objects with Name, Bindings, State ('Started', 'Stopped', or $null
-# when unknown). Returns $null if the site list could not be read.
+function New-SiteInfo {
+    param([string]$Name, [string]$Bindings, [string]$State)
+    New-Object PSObject -Property @{ Name = $Name; Bindings = $Bindings; State = $State }
+}
+
+# IIS sites as objects with Name, Bindings, State ('Started', 'Stopped', or
+# empty when unknown). Returns $null if the site list could not be read, and an
+# empty array (not $null) when IIS has no sites.
 function Get-IisSites {
     $appcmd = Join-Path $System32 'inetsrv\appcmd.exe'
-    if (Test-Path $appcmd) {
+    if (Test-Path -LiteralPath $appcmd) {
         try {
             $raw = & $appcmd list site /xml 2>$null | Out-String
             if ($LASTEXITCODE -eq 0 -and $raw.Trim()) {
                 $xml = [xml]$raw
-                return @($xml.appcmd.SITE | Where-Object { $_ } | ForEach-Object {
-                    [PSCustomObject]@{
-                        Name     = $_.'SITE.NAME'
-                        Bindings = $_.bindings
-                        State    = $_.state
-                    }
+                $sites = @($xml.appcmd.SITE | Where-Object { $_ } | ForEach-Object {
+                    New-SiteInfo -Name $_.'SITE.NAME' -Bindings $_.bindings -State $_.state
                 })
+                return ,$sites   # comma keeps an empty array from becoming $null
             }
             Write-Log "appcmd list site returned exit code $LASTEXITCODE." 'Warn'
         } catch {
@@ -218,17 +269,14 @@ function Get-IisSites {
 
     # Fallback: read applicationHost.config directly (no running state)
     $config = Join-Path $System32 'inetsrv\config\applicationHost.config'
-    if (Test-Path $config) {
+    if (Test-Path -LiteralPath $config) {
         try {
-            $xml = [xml](Get-Content -LiteralPath $config -Raw)
-            $sites = $xml.configuration.'system.applicationHost'.sites.site
-            return @($sites | Where-Object { $_ } | ForEach-Object {
-                [PSCustomObject]@{
-                    Name     = $_.name
-                    Bindings = (@($_.bindings.binding | Where-Object { $_ } | ForEach-Object { "$($_.protocol)/$($_.bindingInformation)" }) -join ',')
-                    State    = $null
-                }
+            $xml = [xml][IO.File]::ReadAllText($config)
+            $sites = @($xml.configuration.'system.applicationHost'.sites.site | Where-Object { $_ } | ForEach-Object {
+                $bindings = @($_.bindings.binding | Where-Object { $_ } | ForEach-Object { "$($_.protocol)/$($_.bindingInformation)" }) -join ','
+                New-SiteInfo -Name $_.name -Bindings $bindings -State ''
             })
+            return ,$sites
         } catch {
             Write-Log "Could not read applicationHost.config: $($_.Exception.Message)" 'Warn'
         }
@@ -241,9 +289,9 @@ function Get-IisSites {
 function Get-IisExpressInstalls {
     $uninstall = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
     $found = @{}
-    foreach ($view in @([Microsoft.Win32.RegistryView]::Registry64, [Microsoft.Win32.RegistryView]::Registry32)) {
-        foreach ($sub in Get-HklmSubKeyNames -SubKey $uninstall -View $view) {
-            $values = Get-HklmValues -SubKey "$uninstall\$sub" -View $view
+    foreach ($wow64 in @($false, $true)) {
+        foreach ($sub in @(Get-HklmSubKeyNames -SubKey $uninstall -Wow64:$wow64)) {
+            $values = Get-HklmValues -SubKey "$uninstall\$sub" -Wow64:$wow64
             if (-not $values) { continue }
             $name = "$($values['DisplayName'])"
             # "IIS 10.0 Express", "IIS 8.0 Express", "IIS Express" - not the
@@ -254,15 +302,33 @@ function Get-IisExpressInstalls {
     return @($found.Keys | Sort-Object)
 }
 
+# Write a NinjaOne custom field. Ninja-Property-Set where available, else the
+# agent's CLI (covers PowerShell 2.0). Returns $false if neither is present.
+function Set-NinjaField {
+    param([string]$Name, [string]$Value)
+    if (Get-Command 'Ninja-Property-Set' -ErrorAction SilentlyContinue) {
+        Ninja-Property-Set $Name $Value
+        return $true
+    }
+    $cli = Join-Path $env:ProgramData 'NinjaRMMAgent\ninjarmm-cli.exe'
+    if (Test-Path -LiteralPath $cli) {
+        $out = & $cli set $Name $Value 2>&1 | Out-String
+        if ($LASTEXITCODE -ne 0) { throw "ninjarmm-cli.exe exited with code $LASTEXITCODE. $($out.Trim())" }
+        return $true
+    }
+    return $false
+}
+
 # ==============================================================================
 # Main
 # ==============================================================================
 try {
-    $parts = New-Object 'System.Collections.Generic.List[string]'
+    $parts = @()
 
     Write-Host '============================================================'
     Write-Host 'IIS Detection'
     Write-Host '============================================================'
+    Write-Log "PowerShell $($PSVersionTable.PSVersion)$(if ($Is32On64) { ' (32-bit on 64-bit Windows)' })"
 
     # --------------------------------------------------------------------------
     # IIS (full web server)
@@ -270,8 +336,14 @@ try {
     $role = Get-IisRoleState
     Write-Log $role.Source
 
+    $filter = "Name='W3SVC' OR Name='FTPSVC' OR Name='WAS'"
+    $serviceList = if (Get-Command 'Get-CimInstance' -ErrorAction SilentlyContinue) {
+        @(Get-CimInstance -ClassName Win32_Service -Filter $filter)
+    } else {
+        @(Get-WmiObject -Class Win32_Service -Filter $filter)
+    }
     $services = @{}
-    foreach ($svc in @(Get-CimInstance -ClassName Win32_Service -Filter "Name='W3SVC' OR Name='FTPSVC' OR Name='WAS'")) {
+    foreach ($svc in $serviceList) {
         $services[$svc.Name] = $svc
         Write-Log "Service $($svc.Name): $($svc.State) ($($svc.StartMode))"
     }
@@ -294,7 +366,7 @@ try {
     }
 
     if ($iisGrade) {
-        $parts.Add("$iisLabel [$iisGrade]")
+        $parts += "$iisLabel [$iisGrade]"
         Write-Log "IIS: $iisLabel [$iisGrade]"
 
         if ($iisGrade -eq 'Leftover') {
@@ -321,17 +393,17 @@ try {
     # --------------------------------------------------------------------------
     $expressNames = @(Get-IisExpressInstalls)
     # ProgramW6432 / ProgramFiles(x86) are unset on 32-bit Windows; skip empty roots.
-    $expressExe = @($env:ProgramW6432, ${env:ProgramFiles(x86)}, $env:ProgramFiles) |
+    $expressExe = @(@($env:ProgramW6432, ${env:ProgramFiles(x86)}, $env:ProgramFiles) |
         Where-Object { $_ } | Select-Object -Unique |
         ForEach-Object { Join-Path $_ 'IIS Express\iisexpress.exe' } |
-        Where-Object { Test-Path -LiteralPath $_ }
+        Where-Object { Test-Path -LiteralPath $_ })
     $expressRunning = @(Get-Process -Name 'iisexpress' -ErrorAction SilentlyContinue).Count -gt 0
 
-    if ($expressNames.Count -gt 0 -or $expressExe -or $expressRunning) {
+    if ($expressNames.Count -gt 0 -or $expressExe.Count -gt 0 -or $expressRunning) {
         $expressLabel = if ($expressNames.Count -gt 0) { $expressNames -join ' / ' } else { 'IIS Express' }
         $expressGrade = if ($expressRunning) { 'Active' } else { 'Installed' }
         Write-Log "IIS Express: $expressLabel [$expressGrade]"
-        $parts.Add("$expressLabel [$expressGrade]")
+        $parts += "$expressLabel [$expressGrade]"
     }
 
     # --------------------------------------------------------------------------
@@ -348,11 +420,10 @@ try {
     # --------------------------------------------------------------------------
     if ($NinjaFieldName) {
         try {
-            if (Get-Command 'Ninja-Property-Set' -ErrorAction SilentlyContinue) {
-                Ninja-Property-Set $NinjaFieldName $result
+            if (Set-NinjaField -Name $NinjaFieldName -Value $result) {
                 Write-Log "Wrote '$result' to Ninja field '$NinjaFieldName'." 'Success'
             } else {
-                Write-Log 'Ninja-Property-Set not available (not running under NinjaOne) - skipping field write.' 'Warn'
+                Write-Log 'NinjaOne agent not found (no Ninja-Property-Set or ninjarmm-cli.exe) - skipping field write.' 'Warn'
             }
         } catch {
             Write-Log "Could not write to Ninja field '$NinjaFieldName': $($_.Exception.Message)" 'Warn'
@@ -362,7 +433,7 @@ try {
 } catch {
     Write-Log "Unhandled error: $($_.Exception.Message)" 'Error'
     if ($NinjaFieldName) {
-        try { if (Get-Command 'Ninja-Property-Set' -ErrorAction SilentlyContinue) { Ninja-Property-Set $NinjaFieldName 'Failed audit' } } catch {}
+        try { [void](Set-NinjaField -Name $NinjaFieldName -Value 'Failed audit') } catch { }
     }
     exit 1
 }
