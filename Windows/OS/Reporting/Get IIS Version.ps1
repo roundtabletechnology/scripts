@@ -56,6 +56,9 @@
         Administrator check is done at runtime instead.
       - No Get-CimInstance, Get-Content -Raw, [PSCustomObject], module
         auto-loading, or .NET 4 APIs without a fallback.
+      - PowerShell 2.0 runs a foreach loop once over $null, and pipes $null
+        into a pipeline once. Wrap collections in @() and filter pipelines
+        with Where-Object { $_ }.
 
     32-bit PowerShell on 64-bit Windows reads the real System32 (Sysnative). On
     PowerShell 3.0+ it also reads the 64-bit registry. On PowerShell 2.0 the
@@ -337,13 +340,16 @@ try {
     Write-Log $role.Source
 
     $filter = "Name='W3SVC' OR Name='FTPSVC' OR Name='WAS'"
-    $serviceList = if (Get-Command 'Get-CimInstance' -ErrorAction SilentlyContinue) {
-        @(Get-CimInstance -ClassName Win32_Service -Filter $filter)
+    # @() around the whole if: an empty result assigned straight from an if
+    # statement becomes $null, and PowerShell 2.0 runs foreach once over $null.
+    $serviceList = @(if (Get-Command 'Get-CimInstance' -ErrorAction SilentlyContinue) {
+        Get-CimInstance -ClassName Win32_Service -Filter $filter
     } else {
-        @(Get-WmiObject -Class Win32_Service -Filter $filter)
-    }
+        Get-WmiObject -Class Win32_Service -Filter $filter
+    })
     $services = @{}
     foreach ($svc in $serviceList) {
+        if (-not $svc) { continue }
         $services[$svc.Name] = $svc
         Write-Log "Service $($svc.Name): $($svc.State) ($($svc.StartMode))"
     }
