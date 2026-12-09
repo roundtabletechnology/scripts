@@ -4,6 +4,15 @@ All notable changes to this repository are documented here. Entries are grouped 
 
 ## 2026-12-09
 
+### CONTRIBUTING - Backwards compatibility is now required for Mac scripts too
+
+Mac shell scripts must run on every macOS version still under management, using only what Apple ships, without changing behavior on newer Macs. Applies to new and modified scripts going forward; existing scripts were not audited.
+
+- New "Backwards Compatibility (macOS shell scripts)" section. `/bin/bash` is 3.2 and the tools are BSD on every macOS version, so it lists Bash 4+ features with 3.2 alternatives (including the pre-4.4 `set -u` empty-array failure) and GNU habits with BSD equivalents.
+- New scripts use `#!/bin/bash`, not `#!/usr/bin/env bash`, so a Mac with Homebrew Bash can't hide Bash 4 usage during testing.
+- Tools only newer macOS ships, with versions checked against man page history and release write-ups: `plutil -extract ... raw` (12+), `readlink -f` (12.3+), `realpath` (13+, one source), `jq` (15+). `python3` is a Command Line Tools stub and must not be called.
+- Testing: `/bin/bash -n` and a `/bin/bash` run on a Mac, optionally the `bash:3.2` Docker image for syntax, then a NinjaOne run on the oldest managed macOS.
+
 ### CONTRIBUTING - Backwards compatibility is now required for Windows scripts
 
 Windows PowerShell scripts must run on the oldest Windows in the fleet with its default PowerShell, currently Server 2008 R2 / PowerShell 2.0, without changing behavior on newer systems (modern method first, fallback only when it's missing). Applies to new and modified scripts going forward; existing scripts were not audited.

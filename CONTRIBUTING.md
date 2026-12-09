@@ -121,6 +121,63 @@ The PowerShell 2.0 engine is no longer included in Windows 11, so it can't be te
 
 ---
 
+## Backwards Compatibility (macOS shell scripts)
+
+Mac scripts must run on **every macOS version still under management**, with only what Apple ships. Newer Macs must keep working exactly as they would otherwise: use the newer tool first and fall back only when it is missing.
+
+Two things are the same on every macOS version, old or new:
+
+- **`/bin/bash` is Bash 3.2** (Apple never upgraded it for licensing reasons). A newer Bash from Homebrew is not on managed Macs.
+- **The command-line tools are BSD, not GNU.** `sed`, `grep`, `date`, `stat`, `find`, `xargs`, `cut` and friends take different flags than on Linux.
+
+### Shebang
+
+Use **`#!/bin/bash`** (or `#!/bin/zsh` for a Zsh script). Avoid `#!/usr/bin/env bash`: it runs whichever Bash comes first on `PATH`, so a test on a Mac with Homebrew Bash 5 can pass while the same script fails under NinjaOne on a client Mac.
+
+### Not available in Bash 3.2 — use instead
+
+| Avoid (Bash 4+) | Bash 3.2 alternative |
+|---|---|
+| `declare -A` (associative arrays) | Parallel indexed arrays, `case` lookups, or `key=value` lines searched with `grep` |
+| `mapfile` / `readarray` | `while IFS= read -r line; do arr+=("$line"); done < <(command)` |
+| `${var,,}` / `${var^^}` | `$(printf '%s' "$var" \| tr '[:upper:]' '[:lower:]')` |
+| `&>>` / `\|&` | `>> file 2>&1` / `2>&1 \|` |
+| `declare -n` (namerefs), `${arr[-1]}` (Bash 4.3) | `eval` with care, `${arr[${#arr[@]}-1]}` |
+| `[[ -v var ]]` (Bash 4.2) | `[[ -n "${var+set}" ]]` |
+| `$EPOCHSECONDS` (Bash 5), `printf '%(...)T'` (Bash 4.2) | `date +%s`, `date '+...'` |
+| `**` globstar, `{1..10..2}` step, `;&` / `;;&` | `find`, `seq` or a `while` loop, separate `case` branches |
+| `wait -n` (Bash 4.3), `coproc` | `wait <pid>`, background jobs with temp files |
+
+**`set -u` and empty arrays:** before Bash 4.4, `"${arr[@]}"` on an empty array fails with "unbound variable". Use `${arr[@]+"${arr[@]}"}`, or check `${#arr[@]}` first.
+
+### BSD tools — use portable forms
+
+| GNU / Linux habit | macOS (all versions) |
+|---|---|
+| `sed -i 's/a/b/' file` | `sed -i '' 's/a/b/' file` (or write to a temp file and `mv`) |
+| `sed 's/a\+/b/'` | `sed -E 's/a+/b/'` |
+| `grep -P` | `grep -E` (no PCRE on macOS) |
+| `date -d '...'` | `date -j -f '<format>' '<value>' '+<out>'` |
+| `stat -c %s file` | `stat -f %z file` |
+| `readlink -f` (macOS 12.3+), `realpath` (macOS 13+) | `cd "$(dirname "$f")" && pwd -P` |
+| `base64 -d` (older macOS uses `-D`) | `base64 --decode` |
+| `timeout 10 cmd` | Not shipped — background the command and `kill` it after a `sleep` |
+
+### Don't depend on tools that only newer macOS ships
+
+- **`jq`** ships only with macOS 15 Sequoia and later. Check `command -v jq` first and fall back to `osascript -l JavaScript` (`JSON.parse` in JavaScript for Automation), which works on every supported macOS. Pass the JSON in through a file or environment variable, not by pasting it into the script text.
+- **`python3`** is not part of macOS. `/usr/bin/python3` is a stub that tries to install the Command Line Tools, which hangs or fails under NinjaOne. Python 2 was removed in macOS 12.3. Don't call either from a Mac script.
+- **`plutil -extract <key> raw`** only works on macOS 12 Monterey and later. Use `/usr/libexec/PlistBuddy -c 'Print :<key>'` or `defaults read`, which work everywhere.
+- For any other tool or flag, check with `command -v <tool>` (or test the flag) and fall back rather than assuming.
+
+### Testing
+
+1. Syntax-check with Bash 3.2 on a Mac: `/bin/bash -n "script.sh"`, then run it with `/bin/bash`. Don't test with a Homebrew Bash.
+2. Without a Mac, the `bash:3.2` Docker image (`docker run --rm -v "$PWD:/s" bash:3.2 bash /s/script.sh`) catches Bash 4 syntax, but it has GNU-style BusyBox tools, not BSD, so it can't confirm `sed` / `date` / `stat` behavior.
+3. Run it from NinjaOne on the oldest macOS device you manage before wide deployment, and **read the output, not just the result**.
+
+---
+
 ## No-Secrets Checklist
 
 Before submitting, verify:
@@ -143,7 +200,8 @@ Scripts deployed via NinjaOne run at **SYSTEM level** with no interactive sessio
 - Suppress progress bars: `$ProgressPreference = "SilentlyContinue"`
 - Support configuration via `$env:VARIABLE_NAME` (NinjaOne script variables / custom fields)
 - Exit with `exit 0` / `exit 1` so Ninja can report success or failure
-- Run on every Windows version in the fleet, back to Server 2008 R2 / PowerShell 2.0 — see [Backwards Compatibility](#backwards-compatibility-windows-powershell)
+- Run on every Windows version in the fleet, back to Server 2008 R2 / PowerShell 2.0 — see [Backwards Compatibility (Windows)](#backwards-compatibility-windows-powershell)
+- On Macs, run under `/bin/bash` 3.2 with BSD tools on every managed macOS version — see [Backwards Compatibility (macOS)](#backwards-compatibility-macos-shell-scripts)
 
 ---
 
