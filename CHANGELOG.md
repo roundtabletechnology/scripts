@@ -13,6 +13,7 @@ Audits which servers have IIS, for a NinjaOne report. Writes the result to the `
 - **Field value:** version plus grade, e.g. `IIS 10.0 [Active]`, `IIS 10.0 [Installed]`, `IIS 10.0 [Leftover]` (role removed but W3SVC remains), `IIS 10.0 Express [Installed]`, or `Not installed`. Sites with state and bindings (from `appcmd`, falling back to `applicationHost.config`) go to the activity log only.
 - **Not used as evidence:** `C:\inetpub`, which the April 2025 Windows updates (CVE-2025-21204) create on every device.
 - Reads the 64-bit registry and System32 when run from 32-bit PowerShell. Exit 0 / 1, `Failed audit` written to the field on error.
+- **Fix (same day): did not run on Windows Server 2012.** Server 2012 ships PowerShell 3.0, which cannot parse `#Requires -RunAsAdministrator` (added in 4.0), so the script stopped on line 1 and NinjaOne still reported Success with the field unwritten. Replaced with a runtime Administrator check (SYSTEM passes). Also fixed IIS Express path checks throwing on 32-bit Windows, where `ProgramW6432` and `ProgramFiles(x86)` are unset.
 - Tested: unelevated on a Windows 11 device without IIS in Windows PowerShell 5.1 (64- and 32-bit) and PowerShell 7, reporting `Not installed`; site parsing and IIS Express name matching checked against sample `appcmd` output and `applicationHost.config`. Not yet run on a server with IIS.
 
 ## 2026-11-20

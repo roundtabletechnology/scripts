@@ -1,4 +1,3 @@
-#Requires -RunAsAdministrator
 <#
 .SYNOPSIS
     Checks for the IIS (Internet Information Services) role and software and
@@ -45,9 +44,13 @@
 
 .NOTES
     Designed for NinjaOne RMM deployment at SYSTEM level. Also runs directly with
-    Administrator rights. Compatible with Windows PowerShell 5.1 and PowerShell 7,
-    Windows Server 2012 R2 and later, and Windows 10/11. Works from 32-bit
-    PowerShell on 64-bit Windows (reads the 64-bit registry and System32).
+    Administrator rights. Compatible with Windows PowerShell 3.0 through 5.1 and
+    PowerShell 7, Windows Server 2012 and later, and Windows 10/11. Works from
+    32-bit PowerShell on 64-bit Windows (reads the 64-bit registry and System32).
+
+    No #Requires -RunAsAdministrator: PowerShell 3.0 (the default on Server
+    2012) cannot parse it and the script would not run at all. The
+    Administrator check is done at runtime instead.
 
     Use a Text custom field (default name iisInstalled).
 
@@ -92,6 +95,14 @@ function Write-Log {
     } else {
         Write-Host "$prefix $Message"
     }
+}
+
+# Runtime Administrator check (SYSTEM counts as Administrator). Replaces
+# #Requires -RunAsAdministrator, which PowerShell 3.0 cannot parse.
+$principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    Write-Log 'This script must run as Administrator or SYSTEM.' 'Error'
+    exit 1
 }
 
 # ------------------------------------------------------------------------------
@@ -309,10 +320,11 @@ try {
     # IIS Express (developer web server, separate from the role)
     # --------------------------------------------------------------------------
     $expressNames = @(Get-IisExpressInstalls)
-    $expressExe = @(
-        (Join-Path $env:ProgramW6432 'IIS Express\iisexpress.exe'),
-        (Join-Path ${env:ProgramFiles(x86)} 'IIS Express\iisexpress.exe')
-    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+    # ProgramW6432 / ProgramFiles(x86) are unset on 32-bit Windows; skip empty roots.
+    $expressExe = @($env:ProgramW6432, ${env:ProgramFiles(x86)}, $env:ProgramFiles) |
+        Where-Object { $_ } | Select-Object -Unique |
+        ForEach-Object { Join-Path $_ 'IIS Express\iisexpress.exe' } |
+        Where-Object { Test-Path -LiteralPath $_ }
     $expressRunning = @(Get-Process -Name 'iisexpress' -ErrorAction SilentlyContinue).Count -gt 0
 
     if ($expressNames.Count -gt 0 -or $expressExe -or $expressRunning) {
