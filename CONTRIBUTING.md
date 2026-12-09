@@ -41,14 +41,83 @@ Use official product casing (`BitLocker`, `FortiClient`, `NinjaRMM`) and upperca
 
 Every script must include the following, in order:
 
-1. **`#Requires` statement** (if applicable — e.g., `#Requires -RunAsAdministrator`)
-2. **Comment-based help block** with at minimum `.SYNOPSIS`, `.DESCRIPTION`, and `.EXAMPLE` (PowerShell) or equivalent header comment (Bash/Python)
-3. **`param()` block** — even if empty, to support future parameterization
-4. **Execution preferences** — `$ProgressPreference = "SilentlyContinue"` and similar for RMM scripts
+1. **Comment-based help block** with at minimum `.SYNOPSIS`, `.DESCRIPTION`, and `.EXAMPLE` (PowerShell) or equivalent header comment (Bash/Python)
+2. **`param()` block** — even if empty, to support future parameterization
+3. **Execution preferences** — `$ProgressPreference = "SilentlyContinue"` and similar for RMM scripts
+4. **Runtime Administrator check** (if the script needs it) — never a `#Requires` statement; see [Backwards Compatibility](#backwards-compatibility-windows-powershell)
 5. **NinjaOne environment variable overrides** — map `$env:VARNAME` to parameters where applicable
 6. **Module/dependency checks** — detect and install before use; never let a missing import kill the script
 7. **Main logic** wrapped in `try/catch`
 8. **Explicit exit codes** — `exit 0` on success, `exit 1` (or non-zero) on failure
+
+---
+
+## Backwards Compatibility (Windows PowerShell)
+
+Windows scripts must run on the **oldest Windows in the fleet with its default PowerShell**, without anyone upgrading PowerShell first. Today that is **Windows Server 2008 R2 with PowerShell 2.0** (.NET 3.5).
+
+| OS | Default PowerShell |
+|---|---|
+| Windows Server 2008 R2 / Windows 7 | 2.0 |
+| Windows Server 2012 / Windows 8 | 3.0 |
+| Windows Server 2012 R2 / Windows 8.1 | 4.0 |
+| Windows Server 2016+ / Windows 10/11 | 5.1 |
+
+**Newer systems must keep working exactly as they would without the old-system support.** Use the modern method first and fall back only when it is missing. Check whether a command exists (`Get-Command X -ErrorAction SilentlyContinue`) rather than checking the PowerShell version.
+
+Reference implementation: [Get IIS Version.ps1](Windows/OS/Reporting/Get%20IIS%20Version.ps1), confirmed from NinjaOne on Server 2008 R2, 2012 and newer.
+
+### Never use `#Requires`
+
+PowerShell 3.0 cannot parse `#Requires -RunAsAdministrator`, and PowerShell 2.0 treats **any one-line comment starting with `#requires`** as a real statement. In both cases the script never runs, and **NinjaOne still reports Success**. Don't write it anywhere in a `.ps1`, not even in a comment. Check for Administrator at runtime instead (SYSTEM passes):
+
+```powershell
+$principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    [Console]::Error.WriteLine('This script must run as Administrator or SYSTEM.')
+    exit 1
+}
+```
+
+### Not available in PowerShell 2.0 — use instead
+
+| Avoid (or fall back from) | PowerShell 2.0 alternative |
+|---|---|
+| `Get-CimInstance` | `Get-WmiObject` |
+| `[PSCustomObject]@{...}` | `New-Object PSObject -Property @{...}` |
+| `[ordered]@{...}` | Build output in a fixed order, or `New-Object System.Collections.Specialized.OrderedDictionary` |
+| `Get-Content -Raw` | `[IO.File]::ReadAllText($path)` |
+| `ConvertTo-Json` / `ConvertFrom-Json` | Fall back to plain text output, or check `Get-Command` first |
+| `Invoke-WebRequest` / `Invoke-RestMethod` | `New-Object Net.WebClient` |
+| Module auto-loading | `Import-Module <Name>` explicitly (e.g. `ServerManager` for `Get-WindowsFeature`) |
+| `Get-WindowsOptionalFeature` (Windows 8 / 2012+) | `dism.exe /English /Online /Get-FeatureInfo` |
+| `[Environment]::Is64BitProcess` / `Is64BitOperatingSystem` (.NET 4) | `[IntPtr]::Size -eq 8`; 32-bit on 64-bit = `[IntPtr]::Size -eq 4` and `Test-Path "$env:windir\Sysnative"` |
+| `[Microsoft.Win32.RegistryKey]::OpenBaseKey` / `RegistryView` (.NET 4) | `[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey()` with an explicit `Wow6432Node` path |
+| `Ninja-Property-Set` | Fall back to `& "$env:ProgramData\NinjaRMMAgent\ninjarmm-cli.exe" set <field> <value>` |
+| `-in` / `-notin`, `$PSItem`, `Where-Object Name -eq 'x'` (PS 3.0) | `-contains` / `-notcontains`, `$_`, `Where-Object { $_.Name -eq 'x' }` |
+| `.ForEach()` / `.Where()` methods (PS 4.0) | `ForEach-Object` / `Where-Object` |
+| `::new()`, `class`, `using`, ternary `? :`, `??`, `?.`, `&&` / `||` | `New-Object`, functions, `if/else` |
+
+Don't use `PROCESSOR_ARCHITEW6432` to detect a 32-bit process: a 64-bit process can inherit it from a 32-bit parent.
+
+### `$null` and empty collections
+
+PowerShell 2.0 runs a `foreach` loop **once over `$null`**, and `.Count` on `$null` or a single object is `$null`, not 0 or 1. An empty result assigned straight from an `if` statement or a function call becomes `$null`.
+
+- Wrap collections in `@()`: `$items = @(Get-WmiObject ...)`, `$list = @(if ($a) { ... } else { ... })`.
+- Filter pipelines that may receive `$null`: `$xml.root.item | Where-Object { $_ } | ForEach-Object { ... }`.
+- Return a possibly-empty array from a function with a leading comma: `return ,$array`.
+
+### 32-bit PowerShell
+
+Assume a script can run as 32-bit PowerShell on 64-bit Windows. Reach the real System32 through `"$env:windir\Sysnative"` when `[IntPtr]::Size -eq 4`, and read 64-bit registry keys explicitly.
+
+### Testing
+
+The PowerShell 2.0 engine is no longer included in Windows 11, so it can't be tested locally:
+
+1. Run the script in 64-bit **and** 32-bit Windows PowerShell 5.1 (`%windir%\Sysnative\...` and `%windir%\SysWOW64\...`) and in PowerShell 7.
+2. Run it from NinjaOne on a Server 2008 R2 or 2012 device before wide deployment. **Read the output, not just the result**: a script that fails to parse still shows Success.
 
 ---
 
@@ -74,6 +143,7 @@ Scripts deployed via NinjaOne run at **SYSTEM level** with no interactive sessio
 - Suppress progress bars: `$ProgressPreference = "SilentlyContinue"`
 - Support configuration via `$env:VARIABLE_NAME` (NinjaOne script variables / custom fields)
 - Exit with `exit 0` / `exit 1` so Ninja can report success or failure
+- Run on every Windows version in the fleet, back to Server 2008 R2 / PowerShell 2.0 — see [Backwards Compatibility](#backwards-compatibility-windows-powershell)
 
 ---
 

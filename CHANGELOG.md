@@ -4,6 +4,14 @@ All notable changes to this repository are documented here. Entries are grouped 
 
 ## 2026-12-09
 
+### CONTRIBUTING - Backwards compatibility is now required for Windows scripts
+
+Windows PowerShell scripts must run on the oldest Windows in the fleet with its default PowerShell, currently Server 2008 R2 / PowerShell 2.0, without changing behavior on newer systems (modern method first, fallback only when it's missing). Applies to new and modified scripts going forward; existing scripts were not audited.
+
+- New "Backwards Compatibility (Windows PowerShell)" section: default PowerShell per OS, a table of PowerShell 3.0+ / .NET 4 features and their 2.0 alternatives, `$null` / empty-collection rules, 32-bit PowerShell, and testing steps.
+- **`#Requires` is no longer allowed**, replacing the old "Required Script Structure" item that recommended `#Requires -RunAsAdministrator`. PowerShell 3.0 cannot parse it and PowerShell 2.0 reads `#requires` comments as statements; either way the script never runs and NinjaOne still reports Success. Use the runtime Administrator check shown in the section.
+- Reference implementation: Get IIS Version (below), which now reports on every system in the fleet.
+
 ### Windows/OS/Reporting - Get IIS Version (new script)
 
 Audits which servers have IIS, for a NinjaOne report. Writes the result to the `iisInstalled` text field (override with `NINJA_FIELD_NAME`). Runs in NinjaOne as "Get IIS Version".
