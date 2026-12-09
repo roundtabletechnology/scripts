@@ -142,6 +142,7 @@ Scripts are organized into subfolders by function. For guidance on downloading a
 | [Get Files by Type.ps1](OS/Reporting/Get%20Files%20by%20Type.ps1) | Searches a path for files matching a specified extension |
 | [Get Folder Sizes.ps1](OS/Reporting/Get%20Folder%20Sizes.ps1) | Reports disk usage by folder under a specified root path |
 | [Get Group Policies.ps1](OS/Reporting/Get%20Group%20Policies.ps1) | Reports all GPOs applied to the device |
+| [Get IIS Version.ps1](OS/Reporting/Get%20IIS%20Version.ps1) | Checks for the IIS role/feature (Server and Windows 10/11) and IIS Express; writes the version graded Active / Installed / Leftover (e.g. `IIS 10.0 [Active]`) or `Not installed` to NinjaOne `iisInstalled` field, and logs services, sites and bindings |
 | [Get Installed Printers.ps1](OS/Reporting/Get%20Installed%20Printers.ps1) | Lists all installed printers and their port/driver details |
 | [Get Log File Contents.bat](OS/Reporting/Get%20Log%20File%20Contents.bat) | Reads and outputs the contents of a specified log file |
 | [Get Services by Logon Account.ps1](OS/Reporting/Get%20Services%20by%20Logon%20Account.ps1) | Reports all services configured to run as a specific user account |

@@ -2,6 +2,19 @@
 
 All notable changes to this repository are documented here. Entries are grouped by date where commit history allows, otherwise by theme.
 
+## 2026-12-09
+
+### Windows/OS/Reporting - Get IIS Version (new script)
+
+Audits which servers have IIS, for a NinjaOne report. Writes the result to the `iisInstalled` text field (override with `NINJA_FIELD_NAME`). Runs in NinjaOne as "Get IIS Version".
+
+- **Role/feature:** `Get-WindowsFeature Web-Server` on Server, falling back to `Get-WindowsOptionalFeature IIS-WebServerRole` and then `dism.exe`, so Windows 10/11 and Server without ServerManager are covered.
+- **Software:** the W3SVC service, the version from `HKLM\SOFTWARE\Microsoft\InetStp`, and IIS Express (uninstall entries, `iisexpress.exe` under Program Files, running process).
+- **Field value:** version plus grade, e.g. `IIS 10.0 [Active]`, `IIS 10.0 [Installed]`, `IIS 10.0 [Leftover]` (role removed but W3SVC remains), `IIS 10.0 Express [Installed]`, or `Not installed`. Sites with state and bindings (from `appcmd`, falling back to `applicationHost.config`) go to the activity log only.
+- **Not used as evidence:** `C:\inetpub`, which the April 2025 Windows updates (CVE-2025-21204) create on every device.
+- Reads the 64-bit registry and System32 when run from 32-bit PowerShell. Exit 0 / 1, `Failed audit` written to the field on error.
+- Tested: unelevated on a Windows 11 device without IIS in Windows PowerShell 5.1 (64- and 32-bit) and PowerShell 7, reporting `Not installed`; site parsing and IIS Express name matching checked against sample `appcmd` output and `applicationHost.config`. Not yet run on a server with IIS.
+
 ## 2026-11-20
 
 ### Windows/Applications - Disable Edge Copilot Page Context (new script)
