@@ -2,6 +2,32 @@
 
 All notable changes to this repository are documented here. Entries are grouped by date where commit history allows, otherwise by theme.
 
+## 2026-12-11
+
+### Windows/CVE Mitigations - Detect CVE-2026-142748 NemesIIS (new script)
+
+Read-only triage of an IIS server for NemesIIS (CVE-2026-142748), the unauthenticated ASP.NET RCE patched 2026-12-08. It changes nothing on the server, so evidence is preserved. It writes a verdict to the `nemesiisStatus` text field (override with `NINJA_FIELD_NAME`) and CSV files to `%ProgramData%\NemesIIS Triage\<timestamp>`. Exit 0 = no alerts, 2 = alerts (NinjaOne shows a failure so the device gets attention), 1 = script failed.
+
+- **IIS log scan:** every W3C line since `-StartTime` (default 2026-12-08 00:00 UTC) is matched against the payload markers, including the Unicode quotes and line separators. A 200 or 500 response to a payload is an Alert ("possible execution"). 404 (wrong WinSxS folder), 400 (rejected) and user-agent-only recon are counted but not flagged. The scan also reports the WinSxS build that drew 200/500, `w<8 hex>.aspx` web shell names, Cobalt Strike `/Swagger/Display|Define/ver2/` paths and published IOC IPs (`-ExtraIocIps` adds more).
+- **Logs only:** `-LogsOnly -LogPath <folder>` scans copied logs on a workstation without Administrator. This is the IIS log scanner on its own.
+- **Host checks:**
+    - Patch status: `System.Web.dll` file version against the published fixed builds. Server 2012/2012 R2 is reported as having no fix. Also .NET updates in the Windows Update history and restarts since the start time.
+    - ASP.NET 1309/1310 events that mention WinSxS or the payload.
+    - Children of `w3wp.exe` from Sysmon and Security 4688, `whoami.exe` runs, and current `w3wp.exe` children.
+    - Temporary ASP.NET Files that reference WinSxS.
+    - Script, binary and config files changed in IIS web roots, with a content check for web shell code.
+    - Published artifact files.
+    - New services, accounts, group members and scheduled tasks, plus Run keys.
+    - Outbound connections from `w3wp.exe` and processes running from temp folders.
+    - An inventory of explicit machineKeys and connection-string passwords to rotate.
+- **Not automated, on purpose:** isolating the server, rotating keys and credentials, and blocking IPs.
+- **Open question:** no source states which file the published fixed builds describe. `System.Web.dll` is an unverified lead; confirm against the MSRC advisory.
+- **Known issue: Microsoft Defender blocks the script** through AMSI as `HackTool:PowerShell/ApexToolkit.A` (threat ID 2147749462), because it contains the exploit's payload strings. This is a false positive, to be reported to Microsoft. Until Defender stops flagging it, the script will not run where Defender is active, and NinjaOne may still report Success. Do not deploy it until this is resolved.
+- **Tested:**
+    - Log scan run in Windows PowerShell 5.1 against two production IIS logs (282,261 requests). It found the same 7 possible-execution requests as the manual review, plus 2 Unicode-only requests the manual review missed.
+    - Parses in Windows PowerShell 5.1 (64- and 32-bit) and PowerShell 7.
+    - Not yet tested: host checks (need Administrator on an IIS server), and PowerShell 2.0.
+
 ## 2026-12-09
 
 ### CONTRIBUTING - Backwards compatibility is now required for Mac scripts too

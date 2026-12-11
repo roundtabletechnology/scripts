@@ -82,6 +82,7 @@ Scripts are organized into subfolders by function. For guidance on downloading a
 | Script | Description |
 |---|---|
 | [Detect CVE FireEye Compromise.ps1](CVE%20Mitigations/Detect%20CVE%20FireEye%20Compromise.ps1) | Checks for indicators of the FireEye/SolarWinds supply chain compromise |
+| [Detect CVE-2026-142748 NemesIIS.ps1](CVE%20Mitigations/Detect%20CVE-2026-142748%20NemesIIS.ps1) | Read-only NemesIIS triage of an IIS server: .NET patch status, exploit attempts in the IIS logs, and signs of compromise on the host. `-LogsOnly -LogPath` scans copied IIS logs without Administrator |
 | [Mitigate CVE-2020-1350 DNS.bat](CVE%20Mitigations/Mitigate%20CVE-2020-1350%20DNS.bat) | Applies the registry workaround for the Windows DNS Server SIGRed vulnerability |
 | [Mitigate CVE-2021-3922 Lenovo.ps1](CVE%20Mitigations/Mitigate%20CVE-2021-3922%20Lenovo.ps1) | Applies mitigation for the Lenovo ImController privilege escalation vulnerability |
 | [Mitigate CVE-2022-30190 Follina.ps1](CVE%20Mitigations/Mitigate%20CVE-2022-30190%20Follina.ps1) | Disables the MSDT URL protocol handler to mitigate the Follina vulnerability |
