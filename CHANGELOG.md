@@ -23,6 +23,15 @@ Read-only triage of an IIS server for NemesIIS (CVE-2026-142748), the unauthenti
 - **Not automated, on purpose:** isolating the server, rotating keys and credentials, and blocking IPs.
 - **Open question:** no source states which file the published fixed builds describe. `System.Web.dll` is an unverified lead; confirm against the MSRC advisory.
 - **Known issue: Microsoft Defender blocks the script** through AMSI as `HackTool:PowerShell/ApexToolkit.A` (threat ID 2147749462), because it contains the exploit's payload strings. This is a false positive, to be reported to Microsoft. Until Defender stops flagging it, the script will not run where Defender is active, and NinjaOne may still report Success. Do not deploy it until this is resolved.
+- **Run procedure for Defender (in the help block):**
+    1. Check the threat-ID override list is empty.
+    2. `Set-MpPreference ... -ThreatIDDefaultAction_Actions Allow` for 2147749462.
+    3. Run the script with `powershell.exe -ExecutionPolicy Bypass -File`, which applies to that process only.
+    4. Set the ID back to `Quarantine`.
+    5. Confirm the action is 2.
+    
+    Defender itself stays on. `Remove-MpPreference` is not used: on a Windows 11 test machine it failed with error 0x57 given the ID alone, and with the action as well it printed no error but left the allow in place. `Set-MpPreference` to Quarantine restored it. Adding the allow (`Add-MpPreference`) and the Quarantine restore were tested on that machine; `Set-MpPreference ... Allow` was not.
+- **Fix (same day): `Get-Help` showed no help.** A help line began with ".NET 3.5)", which PowerShell reads as an unknown help keyword, so it discarded the whole comment-based help block. Reworded, and the NOTES now warn against it. Help content confirmed through the parser (synopsis, description, 5 parameters, 3 examples).
 - **Tested:**
     - Log scan run in Windows PowerShell 5.1 against two production IIS logs (282,261 requests). It found the same 7 possible-execution requests as the manual review, plus 2 Unicode-only requests the manual review missed.
     - Parses in Windows PowerShell 5.1 (64- and 32-bit) and PowerShell 7.
