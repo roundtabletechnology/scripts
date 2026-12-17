@@ -2,6 +2,23 @@
 
 All notable changes to this repository are documented here. Entries are grouped by date where commit history allows, otherwise by theme.
 
+## 2026-12-17
+
+### Windows/OS/Security - Run Remote Lockout (new script)
+
+Our fork of the community "Remotely Lock Computer" script (Anthony Simone, 1.4.1). The original failed from NinjaOne on Windows 11 with "You must supply a value for GuestAccountPassword": it read only command-line parameters, so values had to be typed into the Preset Parameter field with correct quoting. It also needed the LocalAccounts cmdlets, which Windows 7/8 and 32-bit PowerShell do not have.
+
+- **Steps:** create or reset the recovery account (default `GuestUser`, in Users) first; reset and disable every other local account; set `CachedLogonsCount` to 0; sign out desktop sessions and wait for profiles to unload; delete unloaded profiles; forced restart 30 seconds after the script exits, so NinjaOne gets the output. A failed step is reported and the rest still run.
+- **Fixes over the original:**
+    - Reads NinjaOne script variables (`New Password`, `Guest Account Password`, `Guest Account Name`, `Report Only`) as well as parameters.
+    - LocalAccounts cmdlets when present, ADSI (WinNT) otherwise, so it runs on PowerShell 2.0 to 7 and in 32-bit PowerShell.
+    - Cached domain logons are turned off. The original deleted profiles to block cached logons, which does not remove the cached credentials.
+    - Profiles are deleted after sign-out; the original deleted them while the signed-in user's profile was still loaded, so it was skipped.
+    - The recovery account is not disabled afterwards, a second run resets it instead of failing, and the Users group is found by SID (non-English Windows).
+- **`-ReportOnly`:** lists every change without making one, and needs no Administrator.
+- **Not covered:** Entra ID and Microsoft account sign-ins (disable them in Entra ID), BitLocker.
+- **Tested:** report-only runs in Windows PowerShell 5.1 64-bit (LocalAccounts cmdlets) and 32-bit (ADSI), and PowerShell 7, on Windows 11 25H2, including script variables, a missing password and an invalid account name. Not yet tested: a real lockout, Windows 7/8 and PowerShell 2.0.
+
 ## 2026-12-11
 
 ### Windows/CVE Mitigations - Detect CVE-2026-142748 NemesIIS (new script)
