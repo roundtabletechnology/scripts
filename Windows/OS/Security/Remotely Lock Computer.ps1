@@ -2,7 +2,7 @@
 .SYNOPSIS
     Locks a Windows computer remotely: resets and disables every local account
     with a random password, turns off cached domain logons, signs everyone out,
-    deletes user profiles, keeps one recovery account, and restarts.
+    optionally deletes user profiles, keeps one recovery account, and restarts.
 
 .DESCRIPTION
     For a lost, stolen or unreturned computer that is still online. Run it from
@@ -38,13 +38,22 @@
                           domain controller.
       5. Sign out         Signs out every session with a desktop, connected or
                           disconnected (logoff.exe, or a forced logoff through
-                          WMI where logoff.exe is missing), then waits up to 60
-                          seconds for the profiles to unload.
-      6. Profiles         Deletes every user profile that is not loaded: the
-                          folder under C:\Users and its registry entry. The
-                          recovery account's profile and Windows' own service
-                          profiles are kept. User data in the deleted profiles
-                          is gone. A profile still loaded is reported and left.
+                          WMI where logoff.exe is missing). With DeleteProfiles,
+                          then waits up to 60 seconds for the profiles to
+                          unload.
+      6. Profiles         Only with DeleteProfiles (the Delete Profiles
+                          checkbox, off by default). Deletes every user profile
+                          that is not loaded: the folder under C:\Users and its
+                          registry entry. The recovery account's profile and
+                          Windows' own service profiles are kept. User data in
+                          the deleted profiles is gone. A profile still loaded
+                          is reported and left.
+                          Without DeleteProfiles, profiles and their files stay
+                          on the disk. The computer is still locked: the
+                          accounts are disabled and cached domain logons are
+                          off, so nobody can sign in to them. The files can
+                          still be read by anyone who removes the disk, unless
+                          BitLocker is on.
       7. Restart          Forced restart 30 seconds after the script finishes,
                           so NinjaOne receives the output first. Disabled
                           accounts cannot sign back in after it.
@@ -63,7 +72,12 @@
 
     Updated from the original "Remotely Lock Computer" 1.4.1 by Anthony Simone
     (17 March 2020, updated 4 May 2021), which this keeps the name and purpose
-    of. Changes from the original:
+    of. 
+    - Modified by Brad Brown (2024-06-06) with Claude Opus 5.5 High, to run on
+    Windows 7 through 11, and to generate and store passwords in NinjaOne secure
+    custom fields instead of taking them as parameters.
+    
+    Changes from the original:
       - Passwords are generated and stored in NinjaOne secure custom fields.
         The original took NewPassword and GuestAccountPassword as parameters,
         which put them in the activity log, and stopped with "You must supply
@@ -79,6 +93,8 @@
       - Cached domain logons are actually turned off. The original deleted
         profiles for this, but cached credentials are not stored in the
         profile, so a domain user could still sign in offline.
+      - Deleting profiles is optional (DeleteProfiles, off by default). The
+        original always deleted them.
       - Profiles are deleted after the sign-out. The original deleted them
         while the signed-in user's profile was still loaded, so that profile
         was always skipped.
@@ -106,6 +122,11 @@
     Default lockoutAccountsPassword.
     NinjaOne script variable: Accounts Password Field (accountsPasswordField).
 
+.PARAMETER DeleteProfiles
+    Also deletes every user profile (step 6), including the users' files under
+    C:\Users. Off by default: without it, profiles and files are kept.
+    NinjaOne script variable: Delete Profiles (deleteProfiles), a checkbox.
+
 .PARAMETER ReportOnly
     Lists what would change and exits 0. No password is generated, no field is
     written, nothing is changed and the computer does not restart. Does not
@@ -122,9 +143,10 @@
         and lockoutAccountsPassword. Give both Automations permission Write
         (or Read/Write), and Technician permission Read for whoever may need
         to sign in after a lockout.
-      - Optional script variables: Guest Account Name (String), Password
-        Length (Integer), Guest Password Field and Accounts Password Field
-        (String, to use other field names), Report Only (Checkbox).
+      - Optional script variables: Delete Profiles (Checkbox), Guest Account
+        Name (String), Password Length (Integer), Guest Password Field and
+        Accounts Password Field (String, to use other field names), Report
+        Only (Checkbox).
       - To sign in at the computer afterwards: open the device in NinjaOne,
         read lockoutGuestPassword, and sign in as GuestUser. To give the
         computer back, re-enable the accounts (their password is in
@@ -161,7 +183,10 @@
     .\Remotely Lock Computer.ps1
 
 .EXAMPLE
-    .\Remotely Lock Computer.ps1 -ReportOnly
+    .\Remotely Lock Computer.ps1 -DeleteProfiles
+
+.EXAMPLE
+    .\Remotely Lock Computer.ps1 -DeleteProfiles -ReportOnly
 
 .EXAMPLE
     .\Remotely Lock Computer.ps1 -GuestAccountName 'ITRecovery' -PasswordLength 24
@@ -172,6 +197,7 @@ param(
     [int]$PasswordLength,
     [string]$GuestPasswordField,
     [string]$AccountsPasswordField,
+    [switch]$DeleteProfiles,
     [switch]$ReportOnly
 )
 
@@ -193,8 +219,11 @@ $AccountsPasswordField = Get-Setting $AccountsPasswordField $env:accountsPasswor
 if (-not $PasswordLength) {
     if ($env:passwordLength -match '^\s*\d+\s*$') { $PasswordLength = [int]$env:passwordLength } else { $PasswordLength = 20 }
 }
+# Checkboxes arrive as "true" / "false".
 $DryRun = [bool]$ReportOnly
 if ($env:reportOnly -match '^(1|true|yes|on)$') { $DryRun = $true }
+$WipeProfiles = [bool]$DeleteProfiles
+if ($env:deleteProfiles -match '^(1|true|yes|on)$') { $WipeProfiles = $true }
 
 $RebootDelaySeconds = 30
 $UsersGroupSid      = 'S-1-5-32-545'
@@ -656,17 +685,25 @@ try {
         }
 
         # Wait for the signed-out users' profiles to unload, so they can be deleted.
-        $deadline = (Get-Date).AddSeconds(60)
-        do {
-            Start-Sleep -Seconds 5
-            $loaded = @(Get-LockoutProfiles $guestSid | Where-Object { $_.Loaded })
-        } while ($loaded.Count -gt 0 -and (Get-Date) -lt $deadline)
+        if ($WipeProfiles) {
+            $deadline = (Get-Date).AddSeconds(60)
+            do {
+                Start-Sleep -Seconds 5
+                $loaded = @(Get-LockoutProfiles $guestSid | Where-Object { $_.Loaded })
+            } while ($loaded.Count -gt 0 -and (Get-Date) -lt $deadline)
+        }
     }
 
-    # 6. Profiles --------------------------------------------------------------
-    Write-Log 'Step 6: delete user profiles'
-    $profiles = @(Get-LockoutProfiles $guestSid)
-    if ($profiles.Count -eq 0) { Write-Log 'No user profiles to delete.' }
+    # 6. Profiles (only with Delete Profiles) ---------------------------------
+    $profiles = @()
+    if ($WipeProfiles) {
+        Write-Log 'Step 6: delete user profiles'
+        $profiles = @(Get-LockoutProfiles $guestSid)
+        if ($profiles.Count -eq 0) { Write-Log 'No user profiles to delete.' }
+    } else {
+        $kept = @(Get-LockoutProfiles $guestSid)
+        Write-Log "Step 6: user profiles kept ($($kept.Count) on the computer); check Delete Profiles to delete them."
+    }
     foreach ($userProfile in $profiles) {
         $path = $userProfile.LocalPath
         if ($DryRun) {
