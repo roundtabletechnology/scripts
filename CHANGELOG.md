@@ -4,6 +4,26 @@ All notable changes to this repository are documented here. Entries are grouped 
 
 ## 2026-12-21
 
+### Windows/CVE Mitigations - Audit IIS December 2026 Vulnerabilities (consolidated script)
+
+One script for the IIS follow-up audit: patch status and signs of compromise for NemesIIS (CVE-2026-142748), CVE-2026-105519 and IISBleed (CVE-2026-145705). Replaces `Detect CVE-2026-142748 NemesIIS.ps1` (renamed into it, history kept) and the same-day `Audit IIS December 2026 Patches.ps1` (removed), and includes the IIS detection from `Get IIS Version.ps1` (which stays for fleet-wide inventory). Read-only.
+
+- **Sections:** 1 IIS version (same values as `Get IIS Version.ps1`; no IIS = `Not applicable`, exit 0); 2 patch status; 3-10 the former Detect checks (IIS logs, ASP.NET events, w3wp.exe children, compiled output, web roots, IOC files, persistence, network); 11 secrets to rotate plus the auto-generated machineKey creation dates (from the IIS machine key audit, registry only).
+- **Fields:** `iisPatchStatus` (patch verdict), `nemesiisStatus` (compromise verdict, same field as before), `iisInstalled` (IIS version), and an optional detail field. Each field name is a script variable; `none` skips it.
+- **Feature switches (script variables):** `IIS_AUDIT_PATCHES`, `IIS_AUDIT_IOC`, `IIS_AUDIT_LOGS`, `IIS_AUDIT_KEYS`, `IIS_AUDIT_HISTORY` (checkboxes, default on), `IIS_AUDIT_LOGS_ONLY`, `IIS_AUDIT_FORCE` (default off). Inputs: `IIS_AUDIT_START`, `IIS_AUDIT_LOG_PATH`, `IIS_AUDIT_OUTPUT`, `IIS_AUDIT_IOC_IPS`, `IIS_AUDIT_EXTRA_KBS`. The old `NEMESIIS_*` names still work.
+- **Exit codes:** 0 patched and clean, 2 patch action needed, 3 compromise indicators, 1 script failed.
+- **Patch tables checked against Microsoft:** Microsoft's December 2026 security update data (MSRC CVRF `2026-Dec`, read 2026-12-21), the KB articles and the KB file lists. All KBs in the earlier tables were confirmed. Changes:
+    - Fixed OS builds added for every row, including the out-of-band ones (2025 34034, 2022 6019, Win10 7943, Win11 10251, 26H1 3782) and IISBleed on 2019 (9623) and Win10 (7940).
+    - Hotpatch builds are lower than the normal update's (2025: 33917 / 33922; Win11: 10185 / 10187), so they are matched exactly. A plain `>=` would have read the 2025 Dec 8 update (34029) as fixing CVE-2026-105519 if the hotpatch build were the threshold, and a hotpatched server as unpatched if the normal build were.
+    - The out-of-band updates include the Dec 8 cumulative, so they count for IISBleed too.
+    - Server 2016 / Windows 10 1607 is not listed as affected by IISBleed (was `REVIEW`, now n/a). Server 2008 R2 / 2012 / 2012 R2 have no update for any of the three (`NO FIX`).
+    - .NET 3.5 fixed build per OS: 8990 (2016), 9077 (2019), 9192 (2022 and later). On Server 2016 the .NET 3.5 and 4.6.2-4.7.2 fix is in the OS cumulative (KB5134786 / KB5143581).
+    - .NET KB per OS and line added for the messages (2016 4.8 KB5137295; 2019 KB5137289/KB5137290, package KB5139772; 2022 KB5137287/KB5137284, package KB5139776; Win10 KB5137288/KB5137285; 2025 and Win11 24H2/25H2 KB5137282; 26H2 KB5137299; 26H1 KB5137297).
+    - Policy list typos: `KB513464` is KB5133464; `KB1539776` is KB5139776 (Server 2022 .NET package), now in the list.
+    - Disabling HTTP/2 is not a Microsoft workaround for IISBleed (Microsoft lists none); the message now says it is a third-party stopgap.
+- **Defender:** the consolidated script is blocked as `HackTool:PowerShell/ApexToolkit.A` (threat ID 2147749462), like the Detect script, so the patch audit now needs the same allow / restore procedure (in the script help). A test copy with the payload strings and compromise checks removed was still blocked.
+- **Tested:** parse check (PowerShell 5.1), ASCII only; the patch tables and decisions in a harness on 17 OS / revision / hotpatch cases and 7 .NET versions, all as expected. The full script could not be run here: Defender blocks it and this session cannot set the allow (not elevated). Run it on one server with the Defender procedure before scheduling it.
+
 ### Windows/CVE Mitigations - Audit IIS December 2026 Patches (new script)
 
 Fleet audit of the December 2026 IIS fixes, for the follow-up to the emergency patching: NemesIIS (CVE-2026-142748, .NET Framework), CVE-2026-105519 (IIS access-restriction bypass) and IISBleed (CVE-2026-145705, HTTP.sys). Read-only. Consolidates the in-house assessment script, the Zeroed.Tech machine key audit and the KB policy list into one NinjaOne-ready script. It does not look for compromise; that stays in `Detect CVE-2026-142748 NemesIIS.ps1`.
@@ -18,6 +38,7 @@ Fleet audit of the December 2026 IIS fixes, for the follow-up to the emergency p
     - The machine key audit reads the registry only. The original mounted user profile hives (`reg load`), and its separate Reset script deletes keys; deleting keys is a change that logs users out and breaks farms, so it was not converted for RMM.
     - The assessment script's per-app `targetFramework` mitigation scoring is not carried over: a mitigated-but-unpatched server is reported as unpatched.
 - **Gaps in the KB tables (from the source scripts, not verified against Microsoft):** no IISBleed KB is mapped for Server 2016, and nothing is mapped for Server 2008 R2 / 2012 / 2012 R2 (those report `REVIEW`; 2012 / 2012 R2 report `.NET NO FIX`). OS revisions are known for only some KBs; where none is known, an update that superseded the December KB shows as missing. In the policy list, `KB513464` was read as `KB5133464`; `KB1539776` could not be resolved and is left out (add it with `IIS_AUDIT_EXTRA_KBS`).
+- **Replaced the same day** by `Audit IIS December 2026 Vulnerabilities.ps1` (above).
 - **Tested:** Windows PowerShell 5.1 (64-bit and 32-bit) and PowerShell 7 on Windows 11 26H2 with `-Force` (patched path), a simulated unpatched Server 2022 (UNPATCHED, exit 2), the no-IIS path, every script variable, and a parse check. Not yet tested: a real IIS server, Windows 7/8 and PowerShell 2.0, a failed-install entry in the update history, and the NinjaOne field writes.
 
 ## 2026-12-17

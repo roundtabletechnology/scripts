@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
-    Triages an IIS server for NemesIIS (CVE-2026-142748): patch status, exploit
-    attempts in the IIS logs, and signs of compromise on the host.
+    One audit of an IIS server for the December 2026 IIS vulnerabilities: is it
+    patched, and is there any sign it was compromised. NemesIIS (CVE-2026-142748),
+    CVE-2026-105519 and IISBleed (CVE-2026-145705).
 
 .DESCRIPTION
     HOW TO RUN IT: Microsoft Defender blocks this script
@@ -9,8 +10,11 @@
     Defender scans PowerShell scripts as they load (AMSI) and blocks this one
     as HackTool:PowerShell/ApexToolkit.A, threat ID 2147749462. The error is
     "This script contains malicious content and has been blocked by your
-    antivirus software". It is a false positive: the script contains the
-    NemesIIS payload strings it searches for.
+    antivirus software". It is a false positive: the script is read-only and
+    contains the NemesIIS payload strings it searches for. The whole script is
+    blocked, including the patch audit, and nothing in it runs. (In testing, a
+    copy with the payload strings and the compromise checks removed was still
+    blocked, so the detection is not only on those strings.)
 
     Until Microsoft fixes the detection, allow that one threat ID for the run
     and set it back to Quarantine straight after. Do NOT turn off real-time
@@ -32,7 +36,7 @@
       2. Run the script. -ExecutionPolicy Bypass applies to this one
          PowerShell process only; the server's execution policy is not
          changed:
-           powershell.exe -ExecutionPolicy Bypass -File ".\Detect CVE-2026-142748 NemesIIS.ps1"
+           powershell.exe -ExecutionPolicy Bypass -File ".\Audit IIS December 2026 Vulnerabilities.ps1"
 
       3. Set the detection back to Quarantine, even if the run failed:
            Set-MpPreference -ThreatIDDefaultAction_Ids 2147749462 -ThreatIDDefaultAction_Actions Quarantine
@@ -68,45 +72,60 @@
         runs before and after it. This script cannot do them itself,
         because Defender blocks it before any of it runs.
 
-    WHAT IT IS
-    ----------
+    WHAT IT CHECKS
+    --------------
     NemesIIS is an unauthenticated remote code execution flaw in IIS with classic
     ASP.NET on .NET Framework (patched 2026-12-08, CISA KEV 2026-12-09). A crafted
     request path injects VB.NET into a built-in default.aspx under
     C:\Windows\WinSxS\*aspnet_webadmin*, which ASP.NET then compiles and runs.
+    CVE-2026-105519 is an IIS access-restriction bypass fixed by an out-of-band
+    update. IISBleed (CVE-2026-145705) is an HTTP.sys HTTP/2 over-read that can
+    leak the ASP.NET machineKey from memory.
 
-    This script automates the host-side checks of an incident review. It is
-    READ-ONLY: it changes nothing on the server, so it does not disturb evidence.
+    The script is READ-ONLY: it changes nothing on the server, so it does not
+    disturb evidence. Each part can be turned off (see NOTES).
 
-      1. Patch status      .NET Framework System.Web.dll file versions against the
-                           published fixed builds, OS support (Server 2012 / 2012
-                           R2 reportedly have no fix), .NET updates in the Windows
-                           Update history, and restarts since the start time.
-      2. IIS logs          Every W3C log line since the start time is matched
-                           against NemesIIS payload markers. A 200 or 500 response
-                           to a payload is reported as possible code execution; 404
-                           (wrong WinSxS folder) and 400 (rejected) are not.
-                           Also: web shell names (w<8 hex>.aspx), Cobalt Strike
-                           check-in paths, and published IOC addresses.
-      3. ASP.NET events    Application log events 1309/1310 from ASP.NET that
-                           mention WinSxS, aspnet_webadmin or payload markers.
-      4. Processes         Children of w3wp.exe from Sysmon (event 1) and Security
-                           4688 (Server 2016+ records the parent), whoami.exe runs,
-                           and live w3wp.exe child processes.
-      5. Compiled output   "Temporary ASP.NET Files" written since the start time
-                           that reference WinSxS / aspnet_webadmin / payloads.
-      6. Web roots         Script, binary and config files created or changed since
-                           the start time in every IIS physical path, with a
-                           content check for web shell code.
-      7. IOC files         Published artifact names in temp folders, ProgramData
-                           and web roots (winsvc.exe, svchost.exe_*.b64, ...).
-      8. Persistence       New services (7045), new local accounts (4720), group
-                           additions (4732), scheduled tasks created or changed,
-                           and Run / RunOnce entries.
-      9. Network           Outbound connections from w3wp.exe and processes running
-                           from Temp / ProgramData / AppData / Users\Public.
-     10. Secrets to rotate web.config files with an explicit machineKey or a
-                           password in a connection string (reported, not changed).
+      1. IIS             Role / feature, W3SVC, version and IIS Express, in the
+                         same format as "Get IIS Version.ps1" (field iisInstalled).
+                         A device without IIS reports "Not applicable" and stops,
+                         so the script can be scheduled against every server.
+      2. Patch status    NemesIIS: System.Web.dll file version (the GAC copy
+                         ASP.NET loads) against the fixed build for the installed
+                         .NET line; .NET 3.5 counts only when an app pool runs v2.0.
+                         CVE-2026-105519 and IISBleed: this OS's KB (or hotpatch
+                         KB), or an OS revision at or above the fixed one, so a
+                         later cumulative also counts. Which policy-list KBs are
+                         installed, failed install attempts, restart pending,
+                         workers started before a fix, and the IISBleed surface
+                         (HTTP/2 or HTTP/3 enabled with an HTTPS binding).
+      3. IIS logs        Every W3C log line since the start time is matched
+                         against NemesIIS payload markers. A 200 or 500 response
+                         to a payload is reported as possible code execution; 404
+                         (wrong WinSxS folder) and 400 (rejected) are not.
+                         Also: web shell names (w<8 hex>.aspx), Cobalt Strike
+                         check-in paths, and published IOC addresses.
+      4. ASP.NET events  Application log events 1309/1310 from ASP.NET that
+                         mention WinSxS, aspnet_webadmin or payload markers.
+      5. Processes       Children of w3wp.exe from Sysmon (event 1) and Security
+                         4688 (Server 2016+ records the parent), whoami.exe runs,
+                         and live w3wp.exe child processes.
+      6. Compiled output "Temporary ASP.NET Files" written since the start time
+                         that reference WinSxS / aspnet_webadmin / payloads.
+      7. Web roots       Script, binary and config files created or changed since
+                         the start time in every IIS physical path, with a
+                         content check for web shell code.
+      8. IOC files       Published artifact names in temp folders, ProgramData
+                         and web roots (winsvc.exe, svchost.exe_*.b64, ...).
+      9. Persistence     New services (7045), new local accounts (4720), group
+                         additions (4732), scheduled tasks created or changed,
+                         and Run / RunOnce entries.
+     10. Network         Outbound connections from w3wp.exe and processes running
+                         from Temp / ProgramData / AppData / Users\Public.
+     11. Secrets         web.config files with an explicit machineKey or a
+                         password in a connection string, and the creation date
+                         of every auto-generated ASP.NET machine key: a key older
+                         than the patch may have leaked through IISBleed. Reported,
+                         never changed.
 
     Not automated, on purpose: isolating the server, rotating keys and
     credentials, and blocking IP addresses. Those change the server and are
@@ -119,6 +138,11 @@
 
     Every finding is printed and written to CSV files in the output folder
     (findings.csv, iis-log-hits.csv, webroot-changes.csv).
+
+    Two verdicts are written to NinjaOne fields:
+      Patch       UNPATCHED / REVIEW / RESTART NEEDED / PATCHED, e.g.
+                  UNPATCHED: .NET ok, IIS-OOB MISSING, HTTP.sys MISSING (h2 reachable) | install failed KB5143581 [2026-12-21]
+      Compromise  INDICATORS (n), ... / No compromise indicators [date]
 
     -LogsOnly scans IIS logs only and does not need Administrator. Use it with
     -LogPath on a workstation to review logs copied off a server.
@@ -134,18 +158,26 @@
 
 .PARAMETER OutputPath
     Folder for the CSV files. Default:
-    %ProgramData%\NemesIIS Triage\<yyyyMMdd-HHmmss>
+    %ProgramData%\IIS Audit\<yyyyMMdd-HHmmss>
 
 .PARAMETER ExtraIocIps
     Comma-separated extra IP addresses to flag in the IIS logs, for example the
     source addresses from an earlier review.
 
+.PARAMETER ExtraKbs
+    Comma-separated KB numbers to add to the policy KB list.
+
 .PARAMETER LogsOnly
-    Scan IIS logs only; skip host checks. Does not need Administrator.
+    Scan IIS logs only; skip everything else. Does not need Administrator.
+
+.PARAMETER Force
+    Run the checks even when IIS is not found (for testing on a workstation).
 
 .NOTES
     Designed for NinjaOne RMM deployment at SYSTEM level. Also runs directly with
-    Administrator rights.
+    Administrator rights. Consolidates the former "Detect CVE-2026-142748
+    NemesIIS.ps1", the IIS patch assessment script, the IIS machine key audit and
+    the IIS detection from "Get IIS Version.ps1".
 
     Compatible with Windows PowerShell 2.0 through 5.1 and PowerShell 7 (Server
     2008 R2 and later). Keep it that way when editing: no Requires statement of
@@ -156,41 +188,62 @@
     never start a line with a dot followed by a word (e.g. a dot-NET version):
     PowerShell reads it as an unknown help keyword and discards the whole help.
 
-    The patch check compares the System.Web.dll file version with the fixed
-    builds published by watchTowr and Tenable (4.7.4152.0, 4.8.4813.0,
-    4.8.9366.0, 4.8.10011.0 on Windows 11 26H2; for .NET 3.5,
-    2.0.50727.8990/9077/9192). No source states which file those builds describe; System.Web.dll
-    is an unverified lead. Confirm against Microsoft's advisory. The .NET
-    updates install separately from the Windows cumulative update on most
-    Windows versions.
+    The KB numbers, fixed OS revisions and fixed file versions are in the patch
+    tables near the top of the script, with their sources (Microsoft's December
+    2026 security update data, checked 2026-12-21). Edit them there. Windows
+    Server 2008 R2, 2012 and 2012 R2 have no fix for any of the three and report
+    UNPATCHED (NO FIX); Server 2016 is not affected by IISBleed.
 
     Process attribution needs Sysmon or "Audit Process Creation" (4688) already
     enabled; parent process names in 4688 need Server 2016 or later.
 
-    Environment Variables (NinjaOne / RMM):
-      NEMESIIS_START       - (optional) Overrides -StartTime.
-      NEMESIIS_LOG_PATH    - (optional) Overrides -LogPath.
-      NEMESIIS_OUTPUT      - (optional) Overrides -OutputPath.
-      NEMESIIS_IOC_IPS     - (optional) Overrides -ExtraIocIps.
-      NEMESIIS_LOGS_ONLY   - (optional) "true" = -LogsOnly.
-      NINJA_FIELD_NAME     - (optional) Text custom field for the verdict.
-                             Defaults to "nemesiisStatus". Set to empty to skip.
+    Environment Variables (NinjaOne script variables). Checkboxes arrive as the
+    text "true" or "false". Create the default-on ones with a default of
+    checked: an unset checkbox is sent as "false".
+      Feature switches:
+      IIS_AUDIT_PATCHES     - (checkbox, default on)  Patch status (section 2).
+      IIS_AUDIT_IOC         - (checkbox, default on)  Compromise checks (sections 3-11).
+      IIS_AUDIT_LOGS        - (checkbox, default on)  IIS log scan (section 3), the
+                              slowest part on a busy server.
+      IIS_AUDIT_KEYS        - (checkbox, default on)  machineKey age (section 11).
+      IIS_AUDIT_HISTORY     - (checkbox, default on)  Windows Update history (failed
+                              installs, install times).
+      IIS_AUDIT_LOGS_ONLY   - (checkbox, default off) Same as -LogsOnly.
+      IIS_AUDIT_FORCE       - (checkbox, default off) Same as -Force.
+      Inputs:
+      IIS_AUDIT_START       - (text, optional) Overrides -StartTime.
+      IIS_AUDIT_LOG_PATH    - (text, optional) Overrides -LogPath.
+      IIS_AUDIT_OUTPUT      - (text, optional) Overrides -OutputPath.
+      IIS_AUDIT_IOC_IPS     - (text, optional) Overrides -ExtraIocIps.
+      IIS_AUDIT_EXTRA_KBS   - (text, optional) Overrides -ExtraKbs.
+      Fields ("none" skips a write; an empty variable may arrive unset, which
+      means the default):
+      IIS_PATCH_FIELD       - (text, default "iisPatchStatus") Text field, patch verdict.
+      IIS_IOC_FIELD         - (text, default "nemesiisStatus") Text field, compromise verdict.
+      IIS_VERSION_FIELD     - (text, default "iisInstalled") Text field, IIS version,
+                              same values as "Get IIS Version.ps1".
+      IIS_DETAIL_FIELD      - (text, default "none") Multi-line field for the full log.
+    The old NEMESIIS_START / NEMESIIS_LOG_PATH / NEMESIIS_OUTPUT / NEMESIIS_IOC_IPS /
+    NEMESIIS_LOGS_ONLY names are still read when the new ones are not set.
 
-    Exit codes: 0 = completed, no Alert findings,
+    Exit codes: 0 = completed: patched (or not applicable), no compromise indicators,
                 1 = the script failed, or was not run as Administrator / SYSTEM,
-                2 = completed with Alert findings (NinjaOne shows a failure so
-                    the device gets attention).
+                2 = completed: patch action needed (UNPATCHED, REVIEW or RESTART
+                    NEEDED), no compromise indicators,
+                3 = completed with compromise indicators (Alert findings outside
+                    the patch check), whatever the patch status.
+                NinjaOne shows 1-3 as a failure so the device gets attention.
 
 .EXAMPLE
-    .\Detect CVE-2026-142748 NemesIIS.ps1
-    Full triage of this server from 2026-12-08 00:00 UTC.
+    .\Audit IIS December 2026 Vulnerabilities.ps1
+    Full audit of this server from 2026-12-08 00:00 UTC.
 
 .EXAMPLE
-    .\Detect CVE-2026-142748 NemesIIS.ps1 -LogsOnly -LogPath 'D:\Case\IIS logs'
+    .\Audit IIS December 2026 Vulnerabilities.ps1 -LogsOnly -LogPath 'D:\Case\IIS logs'
     Scan copied IIS logs on a workstation.
 
 .EXAMPLE
-    .\Detect CVE-2026-142748 NemesIIS.ps1 -StartTime 2026-12-01T00:00:00Z -ExtraIocIps '203.0.113.5,198.51.100.7'
+    .\Audit IIS December 2026 Vulnerabilities.ps1 -StartTime 2026-12-01T00:00:00Z -ExtraIocIps '203.0.113.5,198.51.100.7'
 #>
 
 param(
@@ -198,7 +251,9 @@ param(
     [string]$LogPath,
     [string]$OutputPath,
     [string]$ExtraIocIps,
-    [switch]$LogsOnly
+    [string]$ExtraKbs,
+    [switch]$LogsOnly,
+    [switch]$Force
 )
 
 $ProgressPreference = 'SilentlyContinue'
@@ -207,13 +262,160 @@ $ErrorActionPreference = 'Stop'
 # ------------------------------------------------------------------------------
 # Configuration (NinjaOne environment variables override parameters)
 # ------------------------------------------------------------------------------
-if ($env:NEMESIIS_START)    { $StartTime   = $env:NEMESIIS_START }
-if ($env:NEMESIIS_LOG_PATH) { $LogPath     = $env:NEMESIIS_LOG_PATH }
-if ($env:NEMESIIS_OUTPUT)   { $OutputPath  = $env:NEMESIIS_OUTPUT }
-if ($env:NEMESIIS_IOC_IPS)  { $ExtraIocIps = $env:NEMESIIS_IOC_IPS }
-if ($env:NEMESIIS_LOGS_ONLY -eq 'true') { $LogsOnly = [switch]$true }
+function Get-EnvSetting {
+    param([string[]]$Names)
+    foreach ($n in $Names) {
+        $v = [Environment]::GetEnvironmentVariable($n)
+        if ($null -ne $v -and "$v".Trim() -ne '') { return "$v".Trim() }
+    }
+    return $null
+}
+function Test-EnvOn {
+    param([string]$Name, [bool]$Default)
+    $v = Get-EnvSetting @($Name)
+    if ($null -eq $v) { return $Default }
+    return ($v -eq 'true' -or $v -eq '1' -or $v -eq 'yes')
+}
+
+$v = Get-EnvSetting @('IIS_AUDIT_START', 'NEMESIIS_START');       if ($v) { $StartTime = $v }
+$v = Get-EnvSetting @('IIS_AUDIT_LOG_PATH', 'NEMESIIS_LOG_PATH'); if ($v) { $LogPath = $v }
+$v = Get-EnvSetting @('IIS_AUDIT_OUTPUT', 'NEMESIIS_OUTPUT');     if ($v) { $OutputPath = $v }
+$v = Get-EnvSetting @('IIS_AUDIT_IOC_IPS', 'NEMESIIS_IOC_IPS');   if ($v) { $ExtraIocIps = $v }
+$v = Get-EnvSetting @('IIS_AUDIT_EXTRA_KBS');                     if ($v) { $ExtraKbs = $v }
+if ((Get-EnvSetting @('IIS_AUDIT_LOGS_ONLY', 'NEMESIIS_LOGS_ONLY')) -eq 'true') { $LogsOnly = [switch]$true }
+if ((Get-EnvSetting @('IIS_AUDIT_FORCE')) -eq 'true') { $Force = [switch]$true }
 if (-not $StartTime) { $StartTime = '2026-12-08T00:00:00Z' }
-$NinjaFieldName = if ($null -ne $env:NINJA_FIELD_NAME) { $env:NINJA_FIELD_NAME } else { 'nemesiisStatus' }
+
+$DoPatches = Test-EnvOn 'IIS_AUDIT_PATCHES' $true
+$DoIoc     = Test-EnvOn 'IIS_AUDIT_IOC'     $true
+$DoLogs    = Test-EnvOn 'IIS_AUDIT_LOGS'    $true
+$DoKeys    = Test-EnvOn 'IIS_AUDIT_KEYS'    $true
+$DoHistory = Test-EnvOn 'IIS_AUDIT_HISTORY' $true
+if ($LogsOnly) { $DoPatches = $false; $DoIoc = $true; $DoLogs = $true }
+
+function Get-FieldName {
+    param([string]$Name, [string]$Default)
+    $v = Get-EnvSetting @($Name)
+    if ($null -eq $v) { $v = $Default }
+    if ($v -eq 'none') { return '' }
+    return $v
+}
+$PatchField   = Get-FieldName 'IIS_PATCH_FIELD'   'iisPatchStatus'
+$IocField     = Get-FieldName 'IIS_IOC_FIELD'     'nemesiisStatus'
+$VersionField = Get-FieldName 'IIS_VERSION_FIELD' 'iisInstalled'
+$DetailField  = Get-FieldName 'IIS_DETAIL_FIELD'  'none'
+
+# ------------------------------------------------------------------------------
+# Patch tables (edit here)
+#
+# Source: Microsoft's December 2026 security update data (MSRC CVRF document
+# https://api.msrc.microsoft.com/cvrf/v3.0/cvrf/2026-Dec, read 2026-12-21), the KB
+# articles (support.microsoft.com/help/<KB>) for the OS builds, and the KB file
+# information lists for the System.Web.dll versions.
+#   CVE-2026-145705 IISBleed: December 8 cumulative updates. Server 2016 / Windows
+#     10 1607, 2012, 2012 R2 and 2008 R2 are not listed as affected.
+#   CVE-2026-105519: December 10 out-of-band cumulative updates. They include the
+#     December 8 cumulative, so they fix IISBleed too, but not the .NET fix.
+#   CVE-2026-142748 NemesIIS: December 8 .NET Framework updates (on Server 2016 the
+#     3.5 and 4.6.2-4.7.2 fix is in the OS cumulative instead).
+#   2012, 2012 R2 and 2008 R2 have no update for any of the three.
+# ------------------------------------------------------------------------------
+
+# Early-approval KB list from the patch policy, for the "installed" report. The
+# policy list's "KB513464" is KB5133464 and "KB1539776" is KB5139776 (the Server
+# 2022 .NET 3.5/4.8/4.8.1 package).
+$PolicyKbs = @('KB5134635', 'KB5133464', 'KB5134640', 'KB5143580', 'KB5143581', 'KB5143582',
+               'KB5143584', 'KB5143588', 'KB5137289', 'KB5137284', 'KB5137295', 'KB5137282',
+               'KB5137297', 'KB5137299', 'KB5137287', 'KB5139772', 'KB5139776')
+
+# Per-OS fixes for CVE-2026-105519 (Oob*) and CVE-2026-145705 (Http*).
+#   *Kbs     KBs that contain the fix (full update and hotpatch). Either one counts.
+#   *Ubr     First OS revision (UBR) of the normal update with the fix; any later
+#            cumulative also has it, so a revision at or above this counts.
+#   *HotUbrs Revisions of the hotpatch updates with the fix. Hotpatch revisions are
+#            LOWER than the normal update's, so they are matched exactly, not >=.
+function Get-OsPatchMap {
+    param([int]$Build, [bool]$IsServer, [string]$Caption)
+    $m = @{ Product = $Caption; Legacy = $false
+            OobKbs = @(); OobUbr = 0; OobHotUbrs = @()
+            HttpKbs = @(); HttpUbr = 0; HttpHotUbrs = @(); HttpAffected = $true }
+    if ($Build -lt 14393) {
+        $m.Legacy = $true; $m.HttpAffected = $false              # 2008 R2 / 2012 / 2012 R2: no update
+    } elseif ($Build -eq 14393) {
+        $m.Product = $(if ($IsServer) { 'Windows Server 2016' } else { 'Windows 10 1607' })
+        $m.OobKbs = @('KB5143581'); $m.OobUbr = 9784
+        $m.HttpAffected = $false                                  # not listed as affected
+    } elseif ($Build -eq 17763) {
+        $m.Product = $(if ($IsServer) { 'Windows Server 2019' } else { 'Windows 10 1809' })
+        $m.OobKbs = @('KB5143582'); $m.OobUbr = 9625
+        $m.HttpKbs = @('KB5134640', 'KB5143582'); $m.HttpUbr = 9623
+    } elseif ($Build -ge 19041 -and $Build -le 19045 -and -not $IsServer) {
+        $m.Product = 'Windows 10 21H2/22H2'
+        $m.OobKbs = @('KB5143583'); $m.OobUbr = 7943
+        $m.HttpKbs = @('KB5134642', 'KB5143583'); $m.HttpUbr = 7940
+    } elseif ($Build -eq 20348) {
+        $m.Product = 'Windows Server 2022'
+        $m.OobKbs = @('KB5143584'); $m.OobUbr = 6019
+        $m.HttpKbs = @('KB5133464', 'KB5143584'); $m.HttpUbr = 6016
+    } elseif ($Build -eq 26100 -and $IsServer) {
+        $m.Product = 'Windows Server 2025'
+        $m.OobKbs = @('KB5143580', 'KB5143588'); $m.OobUbr = 34034; $m.OobHotUbrs = @(33922)
+        $m.HttpKbs = @('KB5134635', 'KB5134633', 'KB5143580', 'KB5143588'); $m.HttpUbr = 34029; $m.HttpHotUbrs = @(33917, 33922)
+    } elseif (($Build -eq 26100 -or $Build -eq 26200 -or $Build -eq 26300) -and -not $IsServer) {
+        $m.Product = 'Windows 11 24H2/25H2/26H2'
+        $m.OobKbs = @('KB5143579', 'KB5143587'); $m.OobUbr = 10251; $m.OobHotUbrs = @(10187)
+        $m.HttpKbs = @('KB5135566', 'KB5135659', 'KB5143579', 'KB5143587'); $m.HttpUbr = 10248; $m.HttpHotUbrs = @(10185, 10187)
+    } elseif ($Build -eq 28000 -and -not $IsServer) {
+        $m.Product = 'Windows 11 26H1'
+        $m.OobKbs = @('KB5143578'); $m.OobUbr = 3782
+        $m.HttpKbs = @('KB5135564', 'KB5143578'); $m.HttpUbr = 3779
+    }
+    return $m
+}
+
+# NemesIIS: fixed System.Web.dll build for a .NET 4.x file version, and the KB for
+# this OS (for the message only; the file version decides). Fixed = $null: no fix.
+function Get-NetFix {
+    param([Version]$V, [int]$Build, [bool]$IsServer)
+    $kb = ''
+    if ($V.Major -eq 4 -and $V.Minor -eq 8 -and $V.Build -ge 10000) {
+        return @{ Line = '4.8.1 (Windows 11 26H2)'; Fixed = (New-Object Version(4, 8, 10011, 0)); Kb = 'KB5137299' }
+    }
+    if ($V.Major -eq 4 -and $V.Minor -eq 8 -and $V.Build -ge 9000) {
+        if ($Build -eq 20348) { $kb = 'KB5137284 (or package KB5139776)' }
+        elseif ($Build -ge 19041 -and $Build -le 19045) { $kb = 'KB5137285' }
+        elseif ($Build -eq 28000) { $kb = 'KB5137297' }
+        elseif ($Build -eq 26100 -or $Build -eq 26200) { $kb = 'KB5137282' }
+        return @{ Line = '4.8.1'; Fixed = (New-Object Version(4, 8, 9366, 0)); Kb = $kb }
+    }
+    if ($V.Major -eq 4 -and $V.Minor -eq 8) {
+        if ($Build -eq 14393) { $kb = 'KB5137295' }
+        elseif ($Build -eq 17763) { $kb = 'KB5137289 (or package KB5139772)' }
+        elseif ($Build -eq 20348) { $kb = 'KB5137287 (or package KB5139776)' }
+        elseif ($Build -ge 19041 -and $Build -le 19045) { $kb = 'KB5137288' }
+        return @{ Line = '4.8'; Fixed = (New-Object Version(4, 8, 4813, 0)); Kb = $kb }
+    }
+    # 4.6.2 - 4.7.2 (System.Web 4.7.x; 4.6.x is an unpatched 4.6.2 or older .NET).
+    if ($V.Major -eq 4 -and ($V.Minor -eq 7 -or $V.Minor -eq 6)) {
+        if ($Build -eq 14393) { $kb = 'the OS cumulative KB5134786 or KB5143581' }
+        elseif ($Build -eq 17763) { $kb = 'KB5137290 (or package KB5139772)' }
+        return @{ Line = '4.6.2-4.7.2'; Fixed = (New-Object Version(4, 7, 4152, 0)); Kb = $kb }
+    }
+    return @{ Line = "$V"; Fixed = $null; Kb = '' }   # .NET 4.0 - 4.5.2: no fix
+}
+
+# NemesIIS, .NET 3.5 (CLR 2.0) System.Web.dll fixed build for this OS ($null = no fix).
+function Get-Net35Fix {
+    param([int]$Build)
+    if ($Build -eq 14393) { return New-Object Version(2, 0, 50727, 8990) }   # in the OS cumulative KB5134786
+    if ($Build -eq 17763) { return New-Object Version(2, 0, 50727, 9077) }
+    if ($Build -ge 19041) { return New-Object Version(2, 0, 50727, 9192) }
+    return $null
+}
+
+# ------------------------------------------------------------------------------
+# Compromise indicators
+# ------------------------------------------------------------------------------
 
 # Published IOC addresses (Field Effect, updates 4-7). Addresses rotate between
 # operators; the payload patterns below matter more than this list.
@@ -244,6 +446,8 @@ $CompilerChildren = @('vbc.exe', 'csc.exe', 'cvtres.exe', 'conhost.exe')
 # ------------------------------------------------------------------------------
 # Logging and findings
 # ------------------------------------------------------------------------------
+$DetailLines = New-Object System.Collections.ArrayList
+
 function Write-Log {
     param(
         [string]$Message,
@@ -257,6 +461,7 @@ function Write-Log {
         'Alert'   { '[ALERT]  ' }
         'Error'   { '[ERROR]  ' }
     }
+    [void]$DetailLines.Add("$prefix $Message")
     if ($Level -eq 'Error') {
         [Console]::Error.WriteLine("$prefix $Message")
     } else {
@@ -270,6 +475,8 @@ function Write-Section {
     Write-Host '------------------------------------------------------------'
     Write-Host $Title
     Write-Host '------------------------------------------------------------'
+    [void]$DetailLines.Add('')
+    [void]$DetailLines.Add("--- $Title")
 }
 
 $Findings = New-Object System.Collections.ArrayList
@@ -354,6 +561,37 @@ function Open-RegKey {
     return $base.OpenSubKey($SubKey)
 }
 
+# All values of an HKLM key as a hashtable, or $null if the key does not exist.
+function Get-HklmValues {
+    param([string]$SubKey, [switch]$Wow64)
+    $key = Open-RegKey -SubKey $SubKey -Wow64:$Wow64
+    if (-not $key) { return $null }
+    try {
+        $values = @{}
+        foreach ($name in $key.GetValueNames()) { $values[$name] = $key.GetValue($name) }
+        return $values
+    } finally { $key.Close() }
+}
+
+# Names of the subkeys of an HKLM key (empty if the key does not exist).
+function Get-HklmSubKeyNames {
+    param([string]$SubKey, [switch]$Wow64)
+    $key = Open-RegKey -SubKey $SubKey -Wow64:$Wow64
+    if (-not $key) { return }
+    try { return $key.GetSubKeyNames() } finally { $key.Close() }
+}
+
+# WMI rows: Get-CimInstance where present, Get-WmiObject otherwise (PowerShell 2.0).
+function Get-WmiData {
+    param([string]$Class, [string]$Filter)
+    if (Get-Command 'Get-CimInstance' -ErrorAction SilentlyContinue) {
+        if ($Filter) { return @(Get-CimInstance -ClassName $Class -Filter $Filter) }
+        return @(Get-CimInstance -ClassName $Class)
+    }
+    if ($Filter) { return @(Get-WmiObject -Class $Class -Filter $Filter) }
+    return @(Get-WmiObject -Class $Class)
+}
+
 # Events from a log since a time. -XPath overrides -Ids. Returns an array (empty
 # when there are no events or the log does not exist).
 function Get-EventsSince {
@@ -410,6 +648,12 @@ function Read-TextFile {
     } finally { $fs.Close() }
 }
 
+function Get-FileVersion4 {
+    param([string]$Path)
+    $v = [Diagnostics.FileVersionInfo]::GetVersionInfo($Path)
+    return New-Object Version($v.FileMajorPart, $v.FileMinorPart, $v.FileBuildPart, $v.FilePrivatePart)
+}
+
 # Write a NinjaOne custom field. Ninja-Property-Set where available, else the
 # agent's CLI (covers PowerShell 2.0). Returns $false if neither is present.
 function Set-NinjaField {
@@ -427,8 +671,22 @@ function Set-NinjaField {
     return $false
 }
 
+function Write-NinjaResult {
+    param([string]$Name, [string]$Value, [string]$What)
+    if (-not $Name) { return }
+    try {
+        if (Set-NinjaField -Name $Name -Value $Value) {
+            Write-Log "Wrote $What to Ninja field '$Name'." 'Success'
+        } else {
+            Write-Log "NinjaOne agent not found (no Ninja-Property-Set or ninjarmm-cli.exe) - skipping '$Name'." 'Warn'
+        }
+    } catch {
+        Write-Log "Could not write to Ninja field '$Name': $($_.Exception.Message)" 'Warn'
+    }
+}
+
 # ------------------------------------------------------------------------------
-# IIS configuration: physical paths, log folders, app pools
+# IIS configuration: presence, version, physical paths, log folders, app pools
 # ------------------------------------------------------------------------------
 $AppHostConfig = Join-Path $System32 'inetsrv\config\applicationHost.config'
 $AppCmd = Join-Path $System32 'inetsrv\appcmd.exe'
@@ -448,6 +706,105 @@ function Expand-IisPath {
     # A 32-bit process reading System32 paths from IIS config needs Sysnative.
     if ($Is32On64) { $p = $p -replace '(?i)^([a-z]:\\windows)\\system32\\', "`$1\Sysnative\" }
     return $p
+}
+
+# Is the IIS web server role / feature installed? (From "Get IIS Version.ps1".)
+# Returns @{ Installed = $true/$false/$null; Source = '...' }. $null = unknown.
+function Get-IisRoleState {
+    if (-not (Get-Command 'Get-WindowsFeature' -ErrorAction SilentlyContinue)) {
+        try { Import-Module ServerManager -ErrorAction Stop } catch { }
+    }
+    if (Get-Command 'Get-WindowsFeature' -ErrorAction SilentlyContinue) {
+        try {
+            $feature = Get-WindowsFeature -Name 'Web-Server' -ErrorAction Stop
+            if ($feature) {
+                if ($null -ne $feature.InstallState) {
+                    $state = "$($feature.InstallState)"
+                    $installed = ($state -eq 'Installed')
+                } else {
+                    $installed = [bool]$feature.Installed
+                    $state = if ($installed) { 'Installed' } else { 'Not installed' }
+                }
+                return @{ Installed = $installed; Source = "Server role Web-Server: $state" }
+            }
+        } catch { Write-Log "Get-WindowsFeature failed: $($_.Exception.Message)" 'Warn' }
+    }
+    if (Get-Command 'Get-WindowsOptionalFeature' -ErrorAction SilentlyContinue) {
+        try {
+            $feature = Get-WindowsOptionalFeature -Online -FeatureName 'IIS-WebServerRole' -ErrorAction Stop
+            if ($feature) {
+                return @{ Installed = ("$($feature.State)" -eq 'Enabled'); Source = "Optional feature IIS-WebServerRole: $($feature.State)" }
+            }
+        } catch { Write-Log "Get-WindowsOptionalFeature failed: $($_.Exception.Message)" 'Warn' }
+    }
+    $dism = Join-Path $System32 'dism.exe'
+    if (Test-Path -LiteralPath $dism) {
+        try {
+            $out = & $dism /English /Online /Get-FeatureInfo /FeatureName:IIS-WebServerRole 2>&1 | Out-String
+            if ($out -match 'State\s*:\s*(\S+)') {
+                return @{ Installed = ($Matches[1] -eq 'Enabled'); Source = "dism IIS-WebServerRole: $($Matches[1])" }
+            }
+        } catch { Write-Log "dism.exe failed: $($_.Exception.Message)" 'Warn' }
+    }
+    return @{ Installed = $null; Source = 'Role state unknown (no feature query worked)' }
+}
+
+# IIS Express installs from the uninstall registry (64- and 32-bit views).
+function Get-IisExpressInstalls {
+    $uninstall = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
+    $found = @{}
+    foreach ($wow64 in @($false, $true)) {
+        foreach ($sub in @(Get-HklmSubKeyNames -SubKey $uninstall -Wow64:$wow64)) {
+            if (-not $sub) { continue }
+            $values = Get-HklmValues -SubKey "$uninstall\$sub" -Wow64:$wow64
+            if (-not $values) { continue }
+            $name = "$($values['DisplayName'])"
+            if ($name -match '^IIS (\d+(\.\d+)? )?Express$') { $found[$name] = $true }
+        }
+    }
+    return @($found.Keys | Sort-Object)
+}
+
+# IIS presence and the iisInstalled value, in the format of "Get IIS Version.ps1":
+# "IIS 10.0 [Active]", "IIS 7.5 [Installed]", "IIS 10.0 [Leftover]",
+# "IIS 10.0 Express [Installed]", joined with "; ", or "Not installed".
+function Get-IisInventory {
+    $role = Get-IisRoleState
+    Write-Log $role.Source
+    $services = @{}
+    foreach ($svc in @(Get-WmiData 'Win32_Service' "Name='W3SVC' OR Name='FTPSVC' OR Name='WAS'")) {
+        if (-not $svc) { continue }
+        $services[$svc.Name] = $svc
+        Write-Log "Service $($svc.Name): $($svc.State) ($($svc.StartMode))"
+    }
+    $w3svc = $services['W3SVC']
+    $inetStp = Get-HklmValues -SubKey 'SOFTWARE\Microsoft\InetStp'
+    $label = 'IIS'
+    if ($inetStp -and $null -ne $inetStp['MajorVersion']) { $label = "IIS $($inetStp['MajorVersion']).$([int]$inetStp['MinorVersion'])" }
+
+    $grade = $null
+    if ($w3svc -and $w3svc.State -eq 'Running') { $grade = 'Active' }
+    elseif ($role.Installed -eq $true -or ($null -eq $role.Installed -and $w3svc)) { $grade = 'Installed' }
+    elseif ($role.Installed -eq $false -and $w3svc) { $grade = 'Leftover' }
+
+    $parts = @()
+    if ($grade) { $parts += "$label [$grade]" }
+
+    $expressNames = @(Get-IisExpressInstalls)
+    $expressExe = @(@($env:ProgramW6432, ${env:ProgramFiles(x86)}, $env:ProgramFiles) |
+        Where-Object { $_ } | Select-Object -Unique |
+        ForEach-Object { Join-Path $_ 'IIS Express\iisexpress.exe' } |
+        Where-Object { Test-Path -LiteralPath $_ })
+    $expressRunning = @(Get-Process -Name 'iisexpress' -ErrorAction SilentlyContinue).Count -gt 0
+    if ($expressNames.Count -gt 0 -or $expressExe.Count -gt 0 -or $expressRunning) {
+        $expressLabel = if ($expressNames.Count -gt 0) { $expressNames -join ' / ' } else { 'IIS Express' }
+        $parts += "$expressLabel [$(if ($expressRunning) { 'Active' } else { 'Installed' })]"
+    }
+
+    $value = if ($parts.Count -gt 0) { $parts -join '; ' } else { 'Not installed' }
+    # Audit only a real IIS web server (W3SVC); IIS Express and a leftover service are not.
+    $present = ($grade -eq 'Active' -or $grade -eq 'Installed')
+    return @{ Present = $present; Value = $value }
 }
 
 # Physical paths of every virtual directory, plus the default web root.
@@ -527,133 +884,252 @@ function Get-IisAppPools {
     return ,$pools
 }
 
+# Is any site bound to HTTPS? $true / $false, or $null when the bindings cannot be read.
+function Test-IisHttpsBinding {
+    if (Test-Path -LiteralPath $AppCmd) {
+        try {
+            $out = @(& $AppCmd list site /text:bindings 2>$null)
+            if ($LASTEXITCODE -eq 0) { return (@($out | Where-Object { "$_" -match '(?i)https/' }).Count -gt 0) }
+        } catch { }
+    }
+    $xml = Get-AppHostXml
+    if ($xml) {
+        $b = @($xml.configuration.'system.applicationHost'.sites.site | Where-Object { $_ } | ForEach-Object { $_.bindings.binding } | Where-Object { $_ -and $_.protocol -eq 'https' })
+        return ($b.Count -gt 0)
+    }
+    return $null
+}
+
 # ==============================================================================
 # Checks
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
-# 1. Patch status
+# 2. Patch status
 # ------------------------------------------------------------------------------
-function Get-FileVersion4 {
-    param([string]$Path)
-    $v = [Diagnostics.FileVersionInfo]::GetVersionInfo($Path)
-    return New-Object Version($v.FileMajorPart, $v.FileMinorPart, $v.FileBuildPart, $v.FilePrivatePart)
+$Installed = @{}      # KB -> @{ Date = datetime or $null; Source = '...' }
+$FailedTries = @{}    # KB -> @{ Date; Title }  (not installed, an attempt failed)
+
+function Read-Updates {
+    try {
+        foreach ($h in @(Get-HotFix -ErrorAction Stop)) {
+            $kb = "$($h.HotFixID)".ToUpper()
+            if ($kb -notmatch '^KB\d+$') { continue }
+            $d = $null
+            try { if ($h.InstalledOn) { $d = [datetime]$h.InstalledOn } } catch { }
+            $Installed[$kb] = @{ Date = $d; Source = 'Get-HotFix' }
+        }
+    } catch { Write-Log "Get-HotFix failed: $($_.Exception.Message)" 'Warn' }
+
+    if (-not $DoHistory) { Write-Log 'Windows Update history skipped (IIS_AUDIT_HISTORY off).'; return }
+    try {
+        $session = New-Object -ComObject 'Microsoft.Update.Session'
+        $searcher = $session.CreateUpdateSearcher()
+        $count = $searcher.GetTotalHistoryCount()
+        if ($count -le 0) { return }
+        $failed = @{}
+        foreach ($e in @($searcher.QueryHistory(0, [Math]::Min($count, 400)))) {
+            if (-not $e -or [int]$e.Operation -ne 1) { continue }     # 1 = install (not uninstall)
+            $date = $e.Date.ToLocalTime()
+            foreach ($m in [regex]::Matches("$($e.Title)", 'KB\d{6,8}')) {
+                $kb = $m.Value.ToUpper()
+                $rc = [int]$e.ResultCode
+                if ($rc -eq 2 -or $rc -eq 3) {
+                    if (-not $Installed.ContainsKey($kb) -or -not $Installed[$kb].Date -or $Installed[$kb].Date -lt $date) {
+                        $Installed[$kb] = @{ Date = $date; Source = 'Update history' }
+                    }
+                } elseif ($rc -eq 4 -or $rc -eq 5) {
+                    if (-not $failed.ContainsKey($kb) -or $failed[$kb].Date -lt $date) { $failed[$kb] = @{ Date = $date; Title = "$($e.Title)" } }
+                }
+            }
+        }
+        foreach ($kb in $failed.Keys) { if (-not $Installed.ContainsKey($kb)) { $FailedTries[$kb] = $failed[$kb] } }
+    } catch { Write-Log "Could not read the Windows Update history: $($_.Exception.Message)" 'Warn' }
 }
 
-# Fixed build for a .NET 4.x System.Web.dll version, or $null if that line has no fix.
-function Get-Fixed4Version {
-    param([Version]$V)
-    if ($V.Major -eq 4 -and $V.Minor -eq 8) {
-        if ($V.Build -ge 10000) { return New-Object Version(4, 8, 10011, 0) }  # Windows 11 26H2
-        if ($V.Build -ge 9000)  { return New-Object Version(4, 8, 9366, 0) }   # 4.8.1
-        return New-Object Version(4, 8, 4813, 0)                               # 4.8
+# OS-level fix: one of the KBs installed, the OS revision at or above the normal
+# update's, or exactly a fixed hotpatch revision.
+function Test-OsFix {
+    param([string[]]$Kbs, [int]$FixedUbr, [int[]]$HotUbrs, $CurrentUbr, [bool]$Affected, [bool]$Legacy)
+    if ($Legacy) { return @{ State = 'NoFix'; By = 'no update exists for this OS (out of support); migrate' } }
+    if (-not $Affected) { return @{ State = 'NotAffected'; By = 'this OS is not listed as affected' } }
+    $Kbs = @($Kbs | Where-Object { $_ })
+    if ($Kbs.Count -eq 0) { return @{ State = 'Review'; By = 'this OS build is not in the patch table' } }
+    foreach ($k in $Kbs) { if ($Installed.ContainsKey($k)) { return @{ State = 'Patched'; By = "$k installed" } } }
+    if ($null -ne $CurrentUbr) {
+        if ($FixedUbr -gt 0 -and [int]$CurrentUbr -ge $FixedUbr) { return @{ State = 'Patched'; By = "OS revision $CurrentUbr >= fixed $FixedUbr" } }
+        if (@($HotUbrs) -contains [int]$CurrentUbr) { return @{ State = 'Patched'; By = "OS revision $CurrentUbr is a fixed hotpatch build" } }
     }
-    if ($V.Major -eq 4 -and $V.Minor -eq 7) { return New-Object Version(4, 7, 4152, 0) }  # 4.6.2 - 4.7.2
-    return $null  # 4.6.1 or older: out of support, no fix
+    return @{ State = 'Unpatched'; By = "none of $($Kbs -join ', ') installed; OS revision $CurrentUbr < fixed $FixedUbr" }
 }
 
+$StateRank = @{ 'NotInstalled' = 0; 'NotAffected' = 0; 'Patched' = 1; 'Review' = 2; 'Unpatched' = 3; 'NoFix' = 4 }
+function Merge-State {
+    param([string]$Current, [string]$New)
+    if ($StateRank[$New] -gt $StateRank[$Current]) { return $New }
+    return $Current
+}
+
+# Runs the patch audit; returns @{ Overall = 'PATCHED'|...; Text = field value }.
 function Invoke-PatchCheck {
-    Write-Section '1. Patch status'
-    $state = 'Unknown'
+    Write-Section '2. Patch status'
+    $today = (Get-Date).ToString('yyyy-MM-dd')
 
-    $os = Get-WmiObject -Class Win32_OperatingSystem
-    Write-Log "OS: $($os.Caption) $($os.Version) (last boot $([Management.ManagementDateTimeConverter]::ToDateTime($os.LastBootUpTime)))"
-    if ($os.Version -match '^6\.[23]\.') {
-        Add-Finding 'Alert' 'Patch' 'Windows Server 2012 / 2012 R2 is reported vulnerable with no fix available. Check ESU coverage or migrate.' $os.Caption
-        $state = 'NoFix'
-    }
+    $os = (Get-WmiData 'Win32_OperatingSystem')[0]
+    $cv = Get-HklmValues -SubKey 'SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+    $build = 0
+    if ($cv) { if ($cv['CurrentBuildNumber']) { $build = [int]$cv['CurrentBuildNumber'] } elseif ($cv['CurrentBuild']) { $build = [int]$cv['CurrentBuild'] } }
+    $ubr = if ($cv -and $null -ne $cv['UBR']) { [int]$cv['UBR'] } else { $null }
+    $isServer = ([int]$os.ProductType -ne 1)
+    $lastBoot = $null
+    if ($os.LastBootUpTime -is [datetime]) { $lastBoot = $os.LastBootUpTime }
+    elseif ($os.LastBootUpTime) { $lastBoot = [Management.ManagementDateTimeConverter]::ToDateTime("$($os.LastBootUpTime)") }
+    $map = Get-OsPatchMap -Build $build -IsServer $isServer -Caption "$($os.Caption)".Trim()
+    Write-Log "OS: $($os.Caption) $($os.Version) build $build$(if ($null -ne $ubr) { ".$ubr" }) | patch table: $($map.Product)"
+    if ($lastBoot) { Write-Log "Last boot: $($lastBoot.ToString('yyyy-MM-dd HH:mm'))" }
 
-    # .NET 4.x release, for context
-    $ndp = Open-RegKey -SubKey 'SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full'
-    if ($ndp) {
-        try { Write-Log ".NET Framework 4.x: version $($ndp.GetValue('Version')), release $($ndp.GetValue('Release'))" } finally { $ndp.Close() }
-    } else {
-        Write-Log '.NET Framework 4.x is not installed.'
-    }
+    Read-Updates
+    Write-Log "Updates found: $($Installed.Count) (Get-HotFix$(if ($DoHistory) { ' + update history' }))"
 
-    # System.Web.dll in the GAC (the copy ASP.NET loads), 64- and 32-bit.
-    $gac4 = @('GAC_64', 'GAC_32') | ForEach-Object { Join-Path $env:windir "Microsoft.NET\assembly\$_\System.Web\v4.0_4.0.0.0__b03f5f7f11d50a3a\System.Web.dll" }
-    $gac2 = @('GAC_64', 'GAC_32') | ForEach-Object { Join-Path $env:windir "assembly\$_\System.Web\2.0.0.0__b03f5f7f11d50a3a\System.Web.dll" }
-
+    # --- NemesIIS: .NET Framework System.Web.dll
+    Write-Log 'CVE-2026-142748 NemesIIS (.NET Framework):'
+    $netState = 'NotInstalled'
+    $netKb = ''
     $pools = @(Get-IisAppPools)
     $uses2 = @($pools | Where-Object { $_.Runtime -eq 'v2.0' })
     if ($pools.Count -gt 0) {
         Write-Log "App pools: $(($pools | ForEach-Object { "$($_.Name) [$(if ($_.Runtime) { $_.Runtime } else { 'no managed code' })]" }) -join ', ')"
     }
-
-    $unpatched = 0; $patched = 0
-    foreach ($dll in $gac4) {
+    foreach ($bits in @('64', '32')) {
+        $dll = Join-Path $env:windir "Microsoft.NET\assembly\GAC_$bits\System.Web\v4.0_4.0.0.0__b03f5f7f11d50a3a\System.Web.dll"
         if (-not (Test-Path -LiteralPath $dll)) { continue }
         $v = Get-FileVersion4 $dll
-        $fix = Get-Fixed4Version $v
-        if ($null -eq $fix) {
-            Add-Finding 'Alert' 'Patch' ".NET 4.x System.Web.dll $v is a release line with no fix (older than 4.6.2). Upgrade .NET Framework." $dll
-            $unpatched++
-        } elseif ($v -lt $fix) {
-            Add-Finding 'Alert' 'Patch' ".NET 4.x System.Web.dll $v is below the fixed build $fix. Install the December 2026 .NET Framework update." $dll
-            $unpatched++
+        $fix = Get-NetFix -V $v -Build $build -IsServer $isServer
+        if ($fix.Kb) { $netKb = $fix.Kb }
+        if ($null -eq $fix.Fixed) {
+            Add-Finding 'Alert' 'Patch' "NemesIIS: $bits-bit System.Web.dll $v is a .NET line with no fix (older than 4.6.2). Upgrade .NET Framework." $dll
+            $netState = Merge-State $netState 'NoFix'
+        } elseif ($v -lt $fix.Fixed) {
+            Add-Finding 'Alert' 'Patch' "NemesIIS: $bits-bit System.Web.dll $v is below the fixed build $($fix.Fixed) for .NET $($fix.Line)." $dll
+            $netState = Merge-State $netState 'Unpatched'
         } else {
-            Add-Finding 'Info' 'Patch' ".NET 4.x System.Web.dll $v is at or above the fixed build $fix." $dll
-            $patched++
+            Add-Finding 'Info' 'Patch' "NemesIIS: $bits-bit System.Web.dll $v is at or above the fixed build $($fix.Fixed) for .NET $($fix.Line)." $dll
+            $netState = Merge-State $netState 'Patched'
         }
     }
-
     # .NET 3.5 (CLR 2.0) matters only when an app pool runs v2.0.
-    foreach ($dll in $gac2) {
+    $fix35 = Get-Net35Fix -Build $build
+    foreach ($bits in @('64', '32')) {
+        $dll = Join-Path $env:windir "assembly\GAC_$bits\System.Web\2.0.0.0__b03f5f7f11d50a3a\System.Web.dll"
         if (-not (Test-Path -LiteralPath $dll)) { continue }
         $v = Get-FileVersion4 $dll
-        $min = New-Object Version(2, 0, 50727, 8990)
-        $max = New-Object Version(2, 0, 50727, 9192)
-        $sev = if ($uses2.Count -gt 0) { 'Alert' } else { 'Info' }
-        $note = if ($uses2.Count -gt 0) { "used by app pool(s) $(($uses2 | ForEach-Object { $_.Name }) -join ', ')" } else { 'no app pool runs v2.0' }
-        if ($v -lt $min) {
-            Add-Finding $sev 'Patch' ".NET 3.5 System.Web.dll $v is below every published fixed build (2.0.50727.8990 / 9077 / 9192); $note." $dll
-            if ($sev -eq 'Alert') { $unpatched++ }
-        } elseif ($v -lt $max) {
-            Add-Finding 'Warn' 'Patch' ".NET 3.5 System.Web.dll ${v}: the fixed build for this Windows version is 8990, 9077 or 9192. Confirm against the MSRC advisory; $note." $dll
+        $used = ($uses2.Count -gt 0)
+        $note = if ($used) { "used by app pool(s) $(($uses2 | ForEach-Object { $_.Name }) -join ', ')" } else { 'no app pool runs v2.0' }
+        if ($null -eq $fix35) {
+            Add-Finding $(if ($used) { 'Alert' } else { 'Info' }) 'Patch' "NemesIIS: .NET 3.5 $bits-bit System.Web.dll $v has no fix on this OS; $note." $dll
+            if ($used) { $netState = Merge-State $netState 'NoFix' }
+        } elseif ($v -lt $fix35) {
+            Add-Finding $(if ($used) { 'Alert' } else { 'Info' }) 'Patch' "NemesIIS: .NET 3.5 $bits-bit System.Web.dll $v is below the fixed build $fix35; $note." $dll
+            if ($used) { $netState = Merge-State $netState 'Unpatched' }
         } else {
-            Add-Finding 'Info' 'Patch' ".NET 3.5 System.Web.dll $v is at or above every published fixed build; $note." $dll
+            Add-Finding 'Info' 'Patch' "NemesIIS: .NET 3.5 $bits-bit System.Web.dll $v is at or above the fixed build $fix35; $note." $dll
+            if ($used) { $netState = Merge-State $netState 'Patched' }
         }
     }
-
-    if ($state -ne 'NoFix') {
-        if ($unpatched -gt 0) { $state = 'NotPatched' }
-        elseif ($patched -gt 0) { $state = 'Patched' }
+    if ($map.Legacy -and $netState -ne 'NotInstalled') {
+        Add-Finding 'Alert' 'Patch' "NemesIIS: Microsoft publishes no fix for $($os.Caption). Migrate the sites to a supported Windows Server." $os.Caption
+        $netState = Merge-State $netState 'NoFix'
     }
-    Write-Log 'File-version thresholds are from watchTowr/Tenable; the file they describe is not stated. Confirm against the MSRC advisory.'
+    if ($netState -eq 'NotInstalled') { Write-Log 'NemesIIS: no ASP.NET Framework (System.Web.dll) installed; not applicable.' }
+    if ($netState -eq 'Unpatched' -or $netState -eq 'NoFix') {
+        Write-Log "Install the December .NET Framework update$(if ($netKb) { " ($netKb)" }) for this OS, then recycle the app pools."
+    }
 
-    # .NET updates in the Windows Update history (installed separately from the CU).
-    try {
-        $session = New-Object -ComObject 'Microsoft.Update.Session'
-        $searcher = $session.CreateUpdateSearcher()
-        $count = $searcher.GetTotalHistoryCount()
-        if ($count -gt 0) {
-            $since = $startUtc.AddDays(-7)
-            $history = @($searcher.QueryHistory(0, $count) | Where-Object { $_ -and $_.Date -ge $since -and "$($_.Title)" -match '\.NET' })
-            if ($history.Count -eq 0) {
-                Add-Finding 'Warn' 'Patch' "No .NET Framework update in the Windows Update history since $($since.ToString('yyyy-MM-dd')). Updates applied by other tools (WSUS offline, manual MSU) may not appear here."
-            }
-            foreach ($h in $history) {
-                $result = switch ([int]$h.ResultCode) { 2 { 'Succeeded' } 3 { 'Succeeded with errors' } 4 { 'Failed' } 5 { 'Aborted' } default { "Result $($h.ResultCode)" } }
-                Add-Finding 'Info' 'Patch' "Update $result $($h.Date.ToString('yyyy-MM-dd HH:mm')) UTC: $($h.Title)"
-            }
+    # --- CVE-2026-105519 (out-of-band IIS fix)
+    $oob = Test-OsFix -Kbs $map.OobKbs -FixedUbr $map.OobUbr -HotUbrs $map.OobHotUbrs -CurrentUbr $ubr -Affected $true -Legacy $map.Legacy
+    Add-Finding $(if ($oob.State -eq 'Patched') { 'Info' } elseif ($oob.State -eq 'Unpatched') { 'Alert' } else { 'Warn' }) 'Patch' "CVE-2026-105519 (IIS out-of-band): $($oob.State) - $($oob.By)"
+
+    # --- CVE-2026-145705 IISBleed (HTTP.sys)
+    $http = Test-OsFix -Kbs $map.HttpKbs -FixedUbr $map.HttpUbr -HotUbrs $map.HttpHotUbrs -CurrentUbr $ubr -Affected $map.HttpAffected -Legacy $false
+    $httpParams = Get-HklmValues -SubKey 'SYSTEM\CurrentControlSet\Services\HTTP\Parameters'
+    $h2 = $true; $h3 = $false
+    if ($httpParams) {
+        if ($null -ne $httpParams['EnableHttp2Tls'] -and [int]$httpParams['EnableHttp2Tls'] -eq 0) { $h2 = $false }
+        if ($null -ne $httpParams['EnableHttp3'] -and [int]$httpParams['EnableHttp3'] -eq 1) { $h3 = $true }
+    }
+    if ($build -lt 14393) { $h2 = $false }          # HTTP/2 needs Server 2016 / Windows 10 or later
+    $https = Test-IisHttpsBinding
+    $surface = (($h2 -or $h3) -and ($https -ne $false))
+    $surfaceText = "HTTP/2 over TLS $(if ($h2) { 'on' } else { 'off' }), HTTP/3 $(if ($h3) { 'on' } else { 'off' }), HTTPS binding $(if ($null -eq $https) { 'unknown' } elseif ($https) { 'yes' } else { 'no' })"
+    Add-Finding $(if ($http.State -eq 'Patched') { 'Info' } elseif ($http.State -eq 'Unpatched') { 'Alert' } else { 'Warn' }) 'Patch' "CVE-2026-145705 IISBleed (HTTP.sys): $($http.State) - $($http.By). Leak surface $(if ($surface) { 'REACHABLE' } else { 'not reachable' }) ($surfaceText)"
+    if ($http.State -eq 'Unpatched' -and $surface) {
+        Write-Log 'Microsoft lists no workaround: install the update. Disabling HTTP/2 and HTTP/3 in HTTP.sys is a third-party stopgap that breaks HTTP/2-only clients (gRPC). Rotate machineKeys after patching.'
+    }
+
+    # --- Policy KBs and failed installs
+    $netKbIds = @([regex]::Matches("$netKb", 'KB\d+') | ForEach-Object { $_.Value })
+    $relevant = @(@($PolicyKbs) + @($map.OobKbs) + @($map.HttpKbs) + $netKbIds | Where-Object { $_ } | Select-Object -Unique)
+    $have = @($relevant | Where-Object { $Installed.ContainsKey($_) } | Sort-Object)
+    Add-Finding 'Info' 'Patch' "Relevant KBs installed ($($have.Count)): $(if ($have.Count) { $have -join ', ' } else { 'none' })"
+    $failedRel = @($relevant | Where-Object { $FailedTries.ContainsKey($_) } | Sort-Object)
+    foreach ($kb in $failedRel) {
+        Add-Finding 'Alert' 'Patch' "Install FAILED $($FailedTries[$kb].Date.ToString('yyyy-MM-dd HH:mm')) local and not installed since: $kb" $FailedTries[$kb].Title
+    }
+
+    # --- Restart pending / not loaded yet
+    $restartReasons = @()
+    if (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') { $restartReasons += 'CBS RebootPending' }
+    if (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') { $restartReasons += 'WU RebootRequired' }
+    $restartNeeded = $restartReasons.Count -gt 0
+    if ($restartNeeded) { Add-Finding 'Warn' 'Patch' "Restart pending: $($restartReasons -join ', ')" }
+
+    # A fix installed after the last boot while a worker started before it is not
+    # loaded in that worker. Hotpatch KBs apply in memory and are left out.
+    $hot = @('KB5143588', 'KB5134633', 'KB5143587', 'KB5135659')
+    $times = @($relevant | Where-Object { $Installed.ContainsKey($_) -and ($hot -notcontains $_) -and $Installed[$_].Date } | ForEach-Object { $Installed[$_].Date })
+    $lastFix = $null
+    if ($times.Count -gt 0) { $lastFix = ($times | Sort-Object | Select-Object -Last 1) }
+    $recycleNeeded = $false
+    if ($lastFix -and $lastBoot -and $lastFix -gt $lastBoot) {
+        $old = @(Get-Process -Name 'w3wp' -ErrorAction SilentlyContinue | Where-Object { try { $_.StartTime -lt $lastFix } catch { $false } })
+        if ($old.Count -gt 0) {
+            $recycleNeeded = $true
+            Add-Finding 'Warn' 'Patch' "A fix was installed $($lastFix.ToString('yyyy-MM-dd HH:mm')) after the last boot; $($old.Count) w3wp.exe worker(s) started before it. Recycle the app pools or restart."
         }
-    } catch {
-        Write-Log "Could not read the Windows Update history: $($_.Exception.Message)" 'Warn'
     }
+    $script:KeyBaseline = if ($lastFix) { $lastFix } else { $startLocal }
 
-    # Restarts and shutdowns since the start time (a patch install usually restarts IIS or the server).
+    # Restarts since the start time (a patch install usually restarts IIS or the server).
     foreach ($e in (Get-EventsSince -LogName 'System' -Ids @(1074, 6005, 6006, 6008) -Since $startLocal)) {
         $what = switch ($e.Id) { 1074 { 'Shutdown/restart requested' } 6005 { 'Event log started (boot)' } 6006 { 'Event log stopped (shutdown)' } 6008 { 'Unexpected shutdown' } }
         $first = (("$($e.Message)" -split "`n")[0]).Trim()
-        Add-Finding 'Info' 'Restarts' "$($e.TimeCreated.ToString('yyyy-MM-dd HH:mm:ss')) local: $what" (Limit-Text $first 200)
+        Add-Finding 'Info' 'Restarts' "$($e.TimeCreated.ToString('yyyy-MM-dd HH:mm:ss')) local: $what" (Limit-Text $first 200) -Quiet
     }
 
-    return $state
+    # --- Verdict
+    $word = @{ 'Patched' = 'ok'; 'Unpatched' = 'MISSING'; 'Review' = 'review'; 'NoFix' = 'NO FIX'; 'NotInstalled' = 'n/a'; 'NotAffected' = 'n/a' }
+    $parts = @(".NET $($word[$netState])", "IIS-OOB $($word[$oob.State])",
+               "HTTP.sys $($word[$http.State])$(if ($http.State -eq 'Unpatched' -and $surface) { ' (h2 reachable)' })")
+    $worst = 'Patched'
+    foreach ($s in @($netState, $oob.State, $http.State)) { if ($StateRank[$s] -gt $StateRank[$worst]) { $worst = $s } }
+    $overall = 'PATCHED'
+    if ($worst -eq 'Unpatched' -or $worst -eq 'NoFix') { $overall = 'UNPATCHED' }
+    elseif ($worst -eq 'Review') { $overall = 'REVIEW' }
+    elseif ($restartNeeded -or $recycleNeeded) { $overall = 'RESTART NEEDED' }
+
+    $tail = @()
+    if ($failedRel.Count -gt 0) { $tail += "install failed $($failedRel -join ',')" }
+    if ($restartNeeded) { $tail += 'restart pending' } elseif ($recycleNeeded) { $tail += 'recycle app pools' }
+    $text = if ($overall -eq 'PATCHED') { "PATCHED ($($parts -join ', '))" } else { "${overall}: $($parts -join ', ')" }
+    if ($tail.Count -gt 0) { $text += " | $($tail -join '; ')" }
+    $text += " [$today]"
+    if ($text.Length -gt 200) { $text = $text.Substring(0, 197) + '...' }
+    Write-Log "Patch verdict: $text" $(if ($overall -eq 'PATCHED') { 'Success' } else { 'Warn' })
+    return @{ Overall = $overall; Text = $text }
 }
 
 # ------------------------------------------------------------------------------
-# 2. IIS logs
+# 3. IIS logs
 # ------------------------------------------------------------------------------
 $LogHits = New-Object System.Collections.ArrayList
 
@@ -669,7 +1145,7 @@ function Get-PayloadType {
 }
 
 function Invoke-LogScan {
-    Write-Section '2. IIS logs'
+    Write-Section '3. IIS logs'
 
     $files = @()
     if ($LogPath) {
@@ -804,10 +1280,10 @@ function Invoke-LogScan {
 }
 
 # ------------------------------------------------------------------------------
-# 3. ASP.NET events
+# 4. ASP.NET events
 # ------------------------------------------------------------------------------
 function Invoke-AspNetEventCheck {
-    Write-Section '3. ASP.NET events (Application log 1309/1310)'
+    Write-Section '4. ASP.NET events (Application log 1309/1310)'
     $events = @(Get-EventsSince -LogName 'Application' -Ids @(1309, 1310) -Since $startLocal | Where-Object { "$($_.ProviderName)" -like 'ASP.NET*' })
     $matched = 0
     foreach ($e in $events) {
@@ -822,7 +1298,7 @@ function Invoke-AspNetEventCheck {
 }
 
 # ------------------------------------------------------------------------------
-# 4. Processes started by w3wp.exe
+# 5. Processes started by w3wp.exe
 # ------------------------------------------------------------------------------
 function Get-ChildSeverity {
     param([string]$Image)
@@ -833,7 +1309,7 @@ function Get-ChildSeverity {
 }
 
 function Invoke-ProcessCheck {
-    Write-Section '4. Processes started by w3wp.exe'
+    Write-Section '5. Processes started by w3wp.exe'
     $t = Get-XPathTime
     $w3wpPaths = @("$env:windir\System32\inetsrv\w3wp.exe", "$env:windir\SysWOW64\inetsrv\w3wp.exe")
     $compilers = 0
@@ -880,7 +1356,7 @@ function Invoke-ProcessCheck {
     }
 
     # Live children of w3wp.exe
-    $procs = @(Get-WmiObject -Class Win32_Process)
+    $procs = @(Get-WmiData 'Win32_Process')
     $w3wpIds = @($procs | Where-Object { $_.Name -eq 'w3wp.exe' } | ForEach-Object { $_.ProcessId })
     foreach ($p in @($procs | Where-Object { $w3wpIds -contains $_.ParentProcessId })) {
         $sev = Get-ChildSeverity $p.Name
@@ -890,10 +1366,10 @@ function Invoke-ProcessCheck {
 }
 
 # ------------------------------------------------------------------------------
-# 5. Temporary ASP.NET Files
+# 6. Temporary ASP.NET Files
 # ------------------------------------------------------------------------------
 function Invoke-CompiledOutputCheck {
-    Write-Section '5. Temporary ASP.NET Files'
+    Write-Section '6. Temporary ASP.NET Files'
     $roots = @()
     foreach ($fw in @('Framework', 'Framework64')) {
         foreach ($clr in @('v4.0.30319', 'v2.0.50727')) {
@@ -919,13 +1395,13 @@ function Invoke-CompiledOutputCheck {
 }
 
 # ------------------------------------------------------------------------------
-# 6. Web roots
+# 7. Web roots
 # ------------------------------------------------------------------------------
 $WebRootChanges = New-Object System.Collections.ArrayList
 
 function Invoke-WebRootCheck {
     param([string[]]$Roots)
-    Write-Section '6. Web roots: files created or changed since the start time'
+    Write-Section '7. Web roots: files created or changed since the start time'
     $scriptExt = @('.aspx', '.ashx', '.asmx', '.asax', '.ascx', '.asp', '.cshtml', '.vbhtml', '.svc', '.soap', '.rem', '.php', '.jsp')
     $binExt    = @('.dll', '.exe', '.ps1', '.bat', '.cmd', '.vbs', '.js', '.b64', '.txt')
     $cfgExt    = @('.config')
@@ -960,10 +1436,10 @@ function Invoke-WebRootCheck {
 }
 
 # ------------------------------------------------------------------------------
-# 7. IOC files
+# 8. IOC files
 # ------------------------------------------------------------------------------
 function Invoke-IocFileCheck {
-    Write-Section '7. Published artifact files'
+    Write-Section '8. Published artifact files'
     $tempDirs = @(Join-Path $env:windir 'Temp')
     $tempDirs += Join-Path $System32 'config\systemprofile\AppData\Local\Temp'
     foreach ($svc in @('LocalService', 'NetworkService')) { $tempDirs += Join-Path $env:windir "ServiceProfiles\$svc\AppData\Local\Temp" }
@@ -990,7 +1466,7 @@ function Invoke-IocFileCheck {
 }
 
 # ------------------------------------------------------------------------------
-# 8. Persistence
+# 9. Persistence
 # ------------------------------------------------------------------------------
 function Get-RunEntries {
     $entries = @()
@@ -1016,7 +1492,7 @@ function Get-RunEntries {
 }
 
 function Invoke-PersistenceCheck {
-    Write-Section '8. Persistence'
+    Write-Section '9. Persistence'
 
     foreach ($e in (Get-EventsSince -LogName 'System' -Ids @(7045) -Since $startLocal)) {
         $img = Get-EventProperty $e 1
@@ -1061,12 +1537,12 @@ function Invoke-PersistenceCheck {
 }
 
 # ------------------------------------------------------------------------------
-# 9. Network and running processes
+# 10. Network and running processes
 # ------------------------------------------------------------------------------
 function Invoke-NetworkCheck {
-    Write-Section '9. Outbound connections and processes in temp folders'
+    Write-Section '10. Outbound connections and processes in temp folders'
     $procs = @{}
-    foreach ($p in @(Get-WmiObject -Class Win32_Process)) { $procs[[int]$p.ProcessId] = $p }
+    foreach ($p in @(Get-WmiData 'Win32_Process')) { $procs[[int]$p.ProcessId] = $p }
 
     # Processes running from temp / shared folders.
     foreach ($p in $procs.Values) {
@@ -1109,11 +1585,11 @@ function Invoke-NetworkCheck {
 }
 
 # ------------------------------------------------------------------------------
-# 10. Secrets to rotate
+# 11. Secrets to rotate and machine key age
 # ------------------------------------------------------------------------------
 function Invoke-SecretsInventory {
     param([string[]]$Roots)
-    Write-Section '10. Secrets to rotate (inventory only; nothing is changed)'
+    Write-Section '11. Secrets to rotate (inventory only; nothing is changed)'
     $configs = 0
     foreach ($root in $Roots) {
         foreach ($f in @(Get-ChildItem -LiteralPath $root -Recurse -Force -Filter 'web.config' -ErrorAction SilentlyContinue | Where-Object { -not $_.PSIsContainer })) {
@@ -1127,48 +1603,109 @@ function Invoke-SecretsInventory {
             }
         }
     }
-    $auto = Open-RegKey -SubKey 'SOFTWARE\Microsoft\ASP.NET\4.0.30319.0\AutoGenKeys'
-    if ($auto) {
-        try { $n = @($auto.GetSubKeyNames()).Count } finally { $auto.Close() }
-        Add-Finding 'Info' 'Rotate' "$n app pool identity(ies) have auto-generated ASP.NET keys (HKLM\SOFTWARE\Microsoft\ASP.NET\4.0.30319.0\AutoGenKeys). Delete them and recycle the pools to rotate."
-    }
     Add-Finding 'Info' 'Rotate' "$configs web.config file(s) checked. Also rotate app pool identity passwords for custom accounts."
+
+    if (-not $DoKeys) { Write-Log 'machineKey age skipped (IIS_AUDIT_KEYS off).'; return }
+
+    # Auto-generated ASP.NET keys (HKLM\SOFTWARE\Microsoft\ASP.NET\<ver>\AutoGenKeys\<SID>).
+    # Read only: the original audit mounted user hives, which this does not.
+    $baseline = if ($script:KeyBaseline) { $script:KeyBaseline } else { $startLocal }
+    $keyCount = 0; $oldKeys = 0
+    foreach ($ver in @('4.0.30319.0', '2.0.50727.0')) {
+        foreach ($wow in @($false, $true)) {
+            $root = Open-RegKey -SubKey "SOFTWARE\Microsoft\ASP.NET\$ver\AutoGenKeys" -Wow64:$wow
+            if (-not $root) { continue }
+            try {
+                foreach ($sid in $root.GetSubKeyNames()) {
+                    $k = $root.OpenSubKey($sid)
+                    if (-not $k) { continue }
+                    $created = $null
+                    try {
+                        $raw = $k.GetValue('AutoGenKeyCreationTime')
+                        if ($raw -is [byte[]]) { $raw = [BitConverter]::ToInt64($raw, 0) }
+                        if ($null -ne $raw) { $created = [DateTime]::FromFileTimeUtc([long]$raw).ToLocalTime() }
+                    } catch { } finally { $k.Close() }
+                    if (-not $created) { continue }
+                    $who = $sid
+                    try { $who = (New-Object Security.Principal.SecurityIdentifier($sid)).Translate([Security.Principal.NTAccount]).Value } catch { }
+                    $keyCount++
+                    $older = ($created -lt $baseline)
+                    if ($older) { $oldKeys++ }
+                    Add-Finding 'Info' 'Rotate' "ASP.NET $ver$(if ($wow) { ' (32-bit)' }) auto-generated key for $who created $($created.ToString('yyyy-MM-dd'))$(if ($older) { ', older than the patch' })"
+                }
+            } finally { $root.Close() }
+        }
+    }
+    if ($keyCount -eq 0) {
+        Add-Finding 'Info' 'Rotate' 'No auto-generated machine keys in HKLM. Pools that run as a user or as LocalSystem keep theirs in that profile or in LSA secrets.'
+    } elseif ($oldKeys -gt 0) {
+        Add-Finding 'Info' 'Rotate' "$oldKeys auto-generated key(s) predate the patch ($($baseline.ToString('yyyy-MM-dd'))). IISBleed can leak the machineKey and patching does not undo it: if this server was reachable unpatched, delete the key(s) and recycle the pools to rotate."
+    }
 }
 
 # ==============================================================================
 # Main
 # ==============================================================================
+$compromise = @()
+$patch = $null
 try {
+    $today = (Get-Date).ToString('yyyy-MM-dd')
     $startUtc = [DateTime]::Parse($StartTime, [Globalization.CultureInfo]::InvariantCulture,
         [Globalization.DateTimeStyles]'AssumeUniversal, AdjustToUniversal')
     $startLocal = $startUtc.ToLocalTime()
     $startText  = $startUtc.ToString('yyyy-MM-dd HH:mm:ss')
+    $script:KeyBaseline = $null
 
     if (-not $OutputPath) {
-        $OutputPath = Join-Path $env:ProgramData ("NemesIIS Triage\" + (Get-Date).ToString('yyyyMMdd-HHmmss'))
+        $OutputPath = Join-Path $env:ProgramData ("IIS Audit\" + (Get-Date).ToString('yyyyMMdd-HHmmss'))
     }
-    if (-not (Test-Path -LiteralPath $OutputPath)) { [void](New-Item -ItemType Directory -Path $OutputPath -Force) }
 
     Write-Host '============================================================'
-    Write-Host 'NemesIIS (CVE-2026-142748) triage'
+    Write-Host 'IIS December 2026 audit: NemesIIS, CVE-2026-105519, IISBleed'
     Write-Host '============================================================'
     Write-Log "Computer: $env:COMPUTERNAME | PowerShell $($PSVersionTable.PSVersion)$(if ($Is32On64) { ' (32-bit on 64-bit Windows)' })"
     Write-Log "Window: from $startText UTC ($($startLocal.ToString('yyyy-MM-dd HH:mm:ss')) local) to now"
-    Write-Log "Output: $OutputPath"
-    if ($LogsOnly) { Write-Log 'Logs-only mode: host checks skipped.' }
+    $on = @(); $off = @()
+    foreach ($pair in @(@('patches', $DoPatches), @('compromise', $DoIoc), @('logs', $DoLogs), @('keys', $DoKeys), @('history', $DoHistory))) {
+        if ($pair[1]) { $on += $pair[0] } else { $off += $pair[0] }
+    }
+    Write-Log "Checks on: $($on -join ', ')$(if ($off.Count) { " | off: $($off -join ', ')" })"
+    if ($LogsOnly) { Write-Log 'Logs-only mode: host checks skipped, no fields written.' }
 
-    $patchState = 'Not checked'
-    $webRoots = @()
-
+    # --------------------------------------------------------------------------
+    # 1. IIS
+    # --------------------------------------------------------------------------
     if (-not $LogsOnly) {
-        # Last value only, in case anything in the check wrote to the pipeline.
-        $patchState = @(Invoke-PatchCheck)[-1]
-        $webRoots = @(Get-IisPhysicalPaths)
+        Write-Section '1. IIS'
+        $iis = Get-IisInventory
+        Write-Log "IIS: $($iis.Value)"
+        Write-NinjaResult -Name $VersionField -Value $iis.Value -What "'$($iis.Value)'"
+        if (-not $iis.Present) {
+            if (-not $Force) {
+                $na = "Not applicable (no IIS) [$today]"
+                Write-Log 'No IIS web server (W3SVC) on this device: nothing to audit.'
+                Write-NinjaResult -Name $PatchField -Value $na -What "'$na'"
+                Write-NinjaResult -Name $IocField -Value $na -What "'$na'"
+                exit 0
+            }
+            Write-Log 'No IIS web server found; continuing because Force is set.' 'Warn'
+        }
     }
 
-    Invoke-LogScan
+    if (-not (Test-Path -LiteralPath $OutputPath)) { [void](New-Item -ItemType Directory -Path $OutputPath -Force) }
+    Write-Log "Output: $OutputPath"
 
-    if (-not $LogsOnly) {
+    # --------------------------------------------------------------------------
+    # 2-11. Checks
+    # --------------------------------------------------------------------------
+    if ($DoPatches) { $patch = @(Invoke-PatchCheck)[-1] }
+
+    $webRoots = @()
+    if ($DoIoc -and -not $LogsOnly) { $webRoots = @(Get-IisPhysicalPaths) }
+
+    if ($DoIoc -and $DoLogs) { Invoke-LogScan }
+
+    if ($DoIoc -and -not $LogsOnly) {
         Invoke-AspNetEventCheck
         Invoke-ProcessCheck
         Invoke-CompiledOutputCheck
@@ -1194,59 +1731,57 @@ try {
     }
 
     # --------------------------------------------------------------------------
-    # Verdict
+    # Verdicts
     # --------------------------------------------------------------------------
     $alerts = @($Findings | Where-Object { $_.Severity -eq 'Alert' })
     $warns  = @($Findings | Where-Object { $_.Severity -eq 'Warn' })
     $compromise = @($alerts | Where-Object { $_.Check -ne 'Patch' })
     $execHits = @($LogHits | Where-Object { $_.Class -eq 'Possible execution' }).Count
 
-    $parts = @()
-    if ($compromise.Count -gt 0) {
-        $p = "INDICATORS ($($compromise.Count))"
-        if ($execHits -gt 0) { $p += ", $execHits possible exec in IIS logs" }
-        $parts += $p
-    } else {
-        $parts += 'No compromise indicators'
+    $iocText = $null
+    if ($DoIoc) {
+        if ($compromise.Count -gt 0) {
+            $iocText = "INDICATORS ($($compromise.Count))"
+            if ($execHits -gt 0) { $iocText += ", $execHits possible exec in IIS logs" }
+        } else {
+            $iocText = 'No compromise indicators'
+            if (-not $DoLogs) { $iocText += ' (logs not scanned)' }
+        }
+        $iocText += " [$today]"
     }
-    switch ($patchState) {
-        'Patched'    { $parts += '.NET patched' }
-        'NotPatched' { $parts += '.NET NOT patched' }
-        'NoFix'      { $parts += 'no fix for this OS' }
-        'Unknown'    { $parts += 'patch state unknown' }
-    }
-    $result = "$($parts -join '; ') [$((Get-Date).ToString('yyyy-MM-dd'))]"
 
     Write-Host ''
     Write-Host '============================================================'
     Write-Host "Alerts: $($alerts.Count) | Warnings: $($warns.Count) | Findings: $($Findings.Count)"
-    Write-Host "Result: $result"
-    Write-Host "CSV files: $OutputPath"
+    if ($patch)   { Write-Host "Patch:      $($patch.Text)" }
+    if ($iocText) { Write-Host "Compromise: $iocText" }
+    Write-Host "CSV files:  $OutputPath"
     if ($compromise.Count -gt 0) {
         Write-Host 'Next: treat the server as compromised. Isolate it, preserve evidence, then rotate'
-        Write-Host 'machineKeys and credentials (section 10) and block the source IPs.'
+        Write-Host 'machineKeys and credentials (section 11) and block the source IPs.'
     }
     Write-Host '============================================================'
 
-    if ($NinjaFieldName -and -not $LogsOnly) {
-        try {
-            if (Set-NinjaField -Name $NinjaFieldName -Value $result) {
-                Write-Log "Wrote '$result' to Ninja field '$NinjaFieldName'." 'Success'
-            } else {
-                Write-Log 'NinjaOne agent not found (no Ninja-Property-Set or ninjarmm-cli.exe) - skipping field write.' 'Warn'
-            }
-        } catch {
-            Write-Log "Could not write to Ninja field '$NinjaFieldName': $($_.Exception.Message)" 'Warn'
+    if (-not $LogsOnly) {
+        if ($patch)   { Write-NinjaResult -Name $PatchField -Value $patch.Text -What 'the patch verdict' }
+        if ($iocText) { Write-NinjaResult -Name $IocField -Value $iocText -What 'the compromise verdict' }
+        if ($DetailField) {
+            $text = ($DetailLines -join "`n")
+            if ($text.Length -gt 9500) { $text = $text.Substring(0, 9500) + "`n...(truncated)" }
+            Write-NinjaResult -Name $DetailField -Value $text -What 'the detail'
         }
     }
 
 } catch {
     Write-Log "Unhandled error: $($_.Exception.Message)" 'Error'
-    if ($NinjaFieldName -and -not $LogsOnly) {
-        try { [void](Set-NinjaField -Name $NinjaFieldName -Value 'Failed triage') } catch { }
+    if (-not $LogsOnly) {
+        foreach ($f in @($PatchField, $IocField)) {
+            if ($f) { try { [void](Set-NinjaField -Name $f -Value 'Failed audit') } catch { } }
+        }
     }
     exit 1
 }
 
-if ($alerts.Count -gt 0) { exit 2 }
+if ($compromise.Count -gt 0) { exit 3 }
+if ($patch -and $patch.Overall -ne 'PATCHED') { exit 2 }
 exit 0
