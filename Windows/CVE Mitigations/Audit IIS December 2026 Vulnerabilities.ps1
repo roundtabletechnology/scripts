@@ -136,8 +136,13 @@
       Warn   Review (changed files, new tasks/services, outbound connections).
       Info   Context (restarts, updates, rotation inventory).
 
-    Every finding is printed and written to CSV files in the output folder
-    (findings.csv, iis-log-hits.csv, webroot-changes.csv).
+    Every finding is printed and saved in a folder for this run,
+    C:\Temp\Audit\<computer>-<yyyyMMdd-HHmmss>: findings.csv, iis-log-hits.csv,
+    webroot-changes.csv (all three every run, header only when empty) and
+    audit-log.txt (the console output). The folder is then zipped to
+    C:\Temp\Audit\<computer>-<yyyyMMdd-HHmmss>.zip to copy to a reviewer's
+    computer. Folders the script creates are restricted to Administrators and
+    SYSTEM (when run elevated), so other users cannot read or change the results.
 
     Two verdicts are written to NinjaOne fields:
       Patch       UNPATCHED / REVIEW / RESTART NEEDED / PATCHED, e.g.
@@ -157,8 +162,9 @@
     scanned, whatever the file's date.
 
 .PARAMETER OutputPath
-    Folder for the CSV files. Default:
-    %ProgramData%\IIS Audit\<yyyyMMdd-HHmmss>
+    Parent folder for the results. Each run writes to a new subfolder named
+    <computer>-<yyyyMMdd-HHmmss> and a zip of it, so nothing is overwritten.
+    Default C:\Temp\Audit.
 
 .PARAMETER ExtraIocIps
     Comma-separated extra IP addresses to flag in the IIS logs, for example the
@@ -213,7 +219,7 @@
       Inputs:
       IIS_AUDIT_START       - (text, optional) Overrides -StartTime.
       IIS_AUDIT_LOG_PATH    - (text, optional) Overrides -LogPath.
-      IIS_AUDIT_OUTPUT      - (text, optional) Overrides -OutputPath.
+      IIS_AUDIT_OUTPUT      - (text, default C:\Temp\Audit) Overrides -OutputPath.
       IIS_AUDIT_IOC_IPS     - (text, optional) Overrides -ExtraIocIps.
       IIS_AUDIT_EXTRA_KBS   - (text, optional) Overrides -ExtraKbs.
       Fields ("none" skips a write; an empty variable may arrive unset, which
@@ -683,6 +689,82 @@ function Write-NinjaResult {
     } catch {
         Write-Log "Could not write to Ninja field '$Name': $($_.Exception.Message)" 'Warn'
     }
+}
+
+# ------------------------------------------------------------------------------
+# Output folder, CSV files and zip
+# ------------------------------------------------------------------------------
+
+# Restrict a folder the script created to SYSTEM and Administrators (by SID, so it
+# works on non-English Windows). Inherited by everything written into it.
+function Protect-AuditFolder {
+    param([string]$Path)
+    try {
+        $acl = New-Object Security.AccessControl.DirectorySecurity
+        $acl.SetAccessRuleProtection($true, $false)
+        foreach ($sid in @('S-1-5-18', 'S-1-5-32-544')) {
+            $id = New-Object Security.Principal.SecurityIdentifier($sid)
+            $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($id, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
+        }
+        Set-Acl -Path $Path -AclObject $acl -ErrorAction Stop
+    } catch {
+        Write-Log "Could not restrict access to ${Path}: $($_.Exception.Message)" 'Warn'
+    }
+}
+
+# Create a folder (and missing parents). Restrict it when this script created it
+# and runs elevated; an existing folder keeps its permissions.
+function New-AuditFolder {
+    param([string]$Path, [bool]$Restrict)
+    if (Test-Path -LiteralPath $Path) { return }
+    [void](New-Item -ItemType Directory -Path $Path -Force)
+    if ($Restrict) { Protect-AuditFolder $Path }
+}
+
+# Write rows to a CSV. With no rows, write just the header, so every run leaves
+# the same files and none is left over from an earlier run.
+function Export-AuditCsv {
+    param($Rows, [string[]]$Columns, [string]$Path)
+    $Rows = @($Rows | Where-Object { $_ })
+    if ($Rows.Count -gt 0) {
+        $Rows | Select-Object $Columns | Export-Csv -LiteralPath $Path -NoTypeInformation -Encoding UTF8
+    } else {
+        [IO.File]::WriteAllText($Path, '"' + ($Columns -join '","') + '"' + "`r`n", (New-Object Text.UTF8Encoding($true)))
+    }
+}
+
+# Zip the files of a folder. Compress-Archive (PowerShell 5+), else the .NET 4.5
+# ZipFile class (PowerShell 3/4), else the Windows shell (PowerShell 2.0; not on
+# Server Core). Returns the method used; throws if none worked.
+function Compress-AuditFolder {
+    param([string]$Folder, [string]$ZipPath)
+    if (Test-Path -LiteralPath $ZipPath) { Remove-Item -LiteralPath $ZipPath -Force }
+    if (Get-Command 'Compress-Archive' -ErrorAction SilentlyContinue) {
+        Compress-Archive -Path (Join-Path $Folder '*') -DestinationPath $ZipPath -ErrorAction Stop
+        return 'Compress-Archive'
+    }
+    $zipType = $null
+    try { Add-Type -AssemblyName 'System.IO.Compression.FileSystem' -ErrorAction Stop; $zipType = [type]'System.IO.Compression.ZipFile' } catch { }
+    if ($zipType) {
+        $zipType::CreateFromDirectory($Folder, $ZipPath)
+        return '.NET ZipFile'
+    }
+    # Windows shell: start from an empty zip, copy one file at a time (CopyHere
+    # returns before the copy ends) and wait for each to appear.
+    $files = @(Get-ChildItem -LiteralPath $Folder | Where-Object { -not $_.PSIsContainer })
+    [IO.File]::WriteAllBytes($ZipPath, [byte[]](@(80, 75, 5, 6) + @(0) * 18))
+    $shell = New-Object -ComObject 'Shell.Application'
+    $zip = $shell.NameSpace($ZipPath)
+    if (-not $zip) { throw 'the Windows shell cannot open zip files here' }
+    $n = 0
+    foreach ($f in $files) {
+        $n++
+        $zip.CopyHere($f.FullName, 4 + 16 + 1024)    # no progress UI, yes to all, no error UI
+        $deadline = (Get-Date).AddSeconds(60)
+        while ($zip.Items().Count -lt $n -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
+    }
+    if ($zip.Items().Count -lt $files.Count) { throw "the Windows shell zipped $($zip.Items().Count) of $($files.Count) files" }
+    return 'Windows shell'
 }
 
 # ------------------------------------------------------------------------------
@@ -1648,6 +1730,7 @@ function Invoke-SecretsInventory {
 # ==============================================================================
 $compromise = @()
 $patch = $null
+$RunFolderReady = $false
 try {
     $today = (Get-Date).ToString('yyyy-MM-dd')
     $startUtc = [DateTime]::Parse($StartTime, [Globalization.CultureInfo]::InvariantCulture,
@@ -1656,9 +1739,12 @@ try {
     $startText  = $startUtc.ToString('yyyy-MM-dd HH:mm:ss')
     $script:KeyBaseline = $null
 
-    if (-not $OutputPath) {
-        $OutputPath = Join-Path $env:ProgramData ("IIS Audit\" + (Get-Date).ToString('yyyyMMdd-HHmmss'))
-    }
+    # Results go to a new folder for each run under the output root.
+    $OutputRoot = if ($OutputPath) { $OutputPath } else { 'C:\Temp\Audit' }
+    $RunName = "$env:COMPUTERNAME-$((Get-Date).ToString('yyyyMMdd-HHmmss'))"
+    $OutputPath = Join-Path $OutputRoot $RunName
+    $ZipPath = Join-Path $OutputRoot "$RunName.zip"
+    $Restrict = -not $LogsOnly      # elevated (checked above) unless logs-only
 
     Write-Host '============================================================'
     Write-Host 'IIS December 2026 audit: NemesIIS, CVE-2026-105519, IISBleed'
@@ -1692,7 +1778,9 @@ try {
         }
     }
 
-    if (-not (Test-Path -LiteralPath $OutputPath)) { [void](New-Item -ItemType Directory -Path $OutputPath -Force) }
+    New-AuditFolder -Path $OutputRoot -Restrict $Restrict
+    New-AuditFolder -Path $OutputPath -Restrict $Restrict
+    $RunFolderReady = $true
     Write-Log "Output: $OutputPath"
 
     # --------------------------------------------------------------------------
@@ -1719,16 +1807,9 @@ try {
     # --------------------------------------------------------------------------
     # Output files
     # --------------------------------------------------------------------------
-    $Findings | Select-Object Severity, Check, Detail, Evidence |
-        Export-Csv -LiteralPath (Join-Path $OutputPath 'findings.csv') -NoTypeInformation -Encoding UTF8
-    if ($LogHits.Count -gt 0) {
-        $LogHits | Select-Object Time, ClientIP, Method, Status, SubStatus, Win32Status, BytesSent, TimeTakenMs, Kind, Class, Payload, WinSxsBuild, UserAgent, UriStem, File |
-            Export-Csv -LiteralPath (Join-Path $OutputPath 'iis-log-hits.csv') -NoTypeInformation -Encoding UTF8
-    }
-    if ($WebRootChanges.Count -gt 0) {
-        $WebRootChanges | Select-Object Severity, Reason, Path, Size, Created, Modified |
-            Export-Csv -LiteralPath (Join-Path $OutputPath 'webroot-changes.csv') -NoTypeInformation -Encoding UTF8
-    }
+    Export-AuditCsv -Rows $Findings -Path (Join-Path $OutputPath 'findings.csv') -Columns @('Severity', 'Check', 'Detail', 'Evidence')
+    Export-AuditCsv -Rows $LogHits -Path (Join-Path $OutputPath 'iis-log-hits.csv') -Columns @('Time', 'ClientIP', 'Method', 'Status', 'SubStatus', 'Win32Status', 'BytesSent', 'TimeTakenMs', 'Kind', 'Class', 'Payload', 'WinSxsBuild', 'UserAgent', 'UriStem', 'File')
+    Export-AuditCsv -Rows $WebRootChanges -Path (Join-Path $OutputPath 'webroot-changes.csv') -Columns @('Severity', 'Reason', 'Path', 'Size', 'Created', 'Modified')
 
     # --------------------------------------------------------------------------
     # Verdicts
@@ -1750,17 +1831,17 @@ try {
         $iocText += " [$today]"
     }
 
-    Write-Host ''
-    Write-Host '============================================================'
-    Write-Host "Alerts: $($alerts.Count) | Warnings: $($warns.Count) | Findings: $($Findings.Count)"
-    if ($patch)   { Write-Host "Patch:      $($patch.Text)" }
-    if ($iocText) { Write-Host "Compromise: $iocText" }
-    Write-Host "CSV files:  $OutputPath"
+    $summary = @('', '============================================================',
+                 "Alerts: $($alerts.Count) | Warnings: $($warns.Count) | Findings: $($Findings.Count)")
+    if ($patch)   { $summary += "Patch:      $($patch.Text)" }
+    if ($iocText) { $summary += "Compromise: $iocText" }
+    $summary += "Results:    $ZipPath"
     if ($compromise.Count -gt 0) {
-        Write-Host 'Next: treat the server as compromised. Isolate it, preserve evidence, then rotate'
-        Write-Host 'machineKeys and credentials (section 11) and block the source IPs.'
+        $summary += 'Next: treat the server as compromised. Isolate it, preserve evidence, then rotate'
+        $summary += 'machineKeys and credentials (section 11) and block the source IPs.'
     }
-    Write-Host '============================================================'
+    $summary += '============================================================'
+    foreach ($l in $summary) { Write-Host $l; [void]$DetailLines.Add($l) }
 
     if (-not $LogsOnly) {
         if ($patch)   { Write-NinjaResult -Name $PatchField -Value $patch.Text -What 'the patch verdict' }
@@ -1772,8 +1853,22 @@ try {
         }
     }
 
+    # --------------------------------------------------------------------------
+    # Console log and zip (a zip failure does not fail the audit)
+    # --------------------------------------------------------------------------
+    [IO.File]::WriteAllText((Join-Path $OutputPath 'audit-log.txt'), ($DetailLines -join "`r`n"), (New-Object Text.UTF8Encoding($true)))
+    try {
+        $how = Compress-AuditFolder -Folder $OutputPath -ZipPath $ZipPath
+        Write-Log "Results zipped ($how): $ZipPath" 'Success'
+    } catch {
+        Write-Log "Could not zip the results ($($_.Exception.Message)); copy the folder instead: $OutputPath" 'Warn'
+    }
+
 } catch {
     Write-Log "Unhandled error: $($_.Exception.Message)" 'Error'
+    if ($RunFolderReady) {
+        try { [IO.File]::WriteAllText((Join-Path $OutputPath 'audit-log.txt'), ($DetailLines -join "`r`n"), (New-Object Text.UTF8Encoding($true))) } catch { }
+    }
     if (-not $LogsOnly) {
         foreach ($f in @($PatchField, $IocField)) {
             if ($f) { try { [void](Set-NinjaField -Name $f -Value 'Failed audit') } catch { } }
