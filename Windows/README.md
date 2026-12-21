@@ -81,6 +81,7 @@ Scripts are organized into subfolders by function. For guidance on downloading a
 
 | Script | Description |
 |---|---|
+| [Audit IIS December 2026 Patches.ps1](CVE%20Mitigations/Audit%20IIS%20December%202026%20Patches.ps1) | Read-only patch audit of an IIS server for NemesIIS (CVE-2026-142748), CVE-2026-105519 and IISBleed (CVE-2026-145705): .NET file version, OS-keyed KBs / fixed revision, policy KB list, failed installs, restart pending, machineKey age. Writes a one-line verdict to NinjaOne `iisPatchStatus`. Skips servers without IIS. Pair with Detect CVE-2026-142748 NemesIIS for signs of compromise |
 | [Detect CVE FireEye Compromise.ps1](CVE%20Mitigations/Detect%20CVE%20FireEye%20Compromise.ps1) | Checks for indicators of the FireEye/SolarWinds supply chain compromise |
 | [Detect CVE-2026-142748 NemesIIS.ps1](CVE%20Mitigations/Detect%20CVE-2026-142748%20NemesIIS.ps1) | Read-only NemesIIS triage of an IIS server: .NET patch status, exploit attempts in the IIS logs, and signs of compromise on the host. `-LogsOnly -LogPath` scans copied IIS logs without Administrator |
 | [Mitigate CVE-2020-1350 DNS.bat](CVE%20Mitigations/Mitigate%20CVE-2020-1350%20DNS.bat) | Applies the registry workaround for the Windows DNS Server SIGRed vulnerability |

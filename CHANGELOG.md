@@ -2,6 +2,24 @@
 
 All notable changes to this repository are documented here. Entries are grouped by date where commit history allows, otherwise by theme.
 
+## 2026-12-21
+
+### Windows/CVE Mitigations - Audit IIS December 2026 Patches (new script)
+
+Fleet audit of the December 2026 IIS fixes, for the follow-up to the emergency patching: NemesIIS (CVE-2026-142748, .NET Framework), CVE-2026-105519 (IIS access-restriction bypass) and IISBleed (CVE-2026-145705, HTTP.sys). Read-only. Consolidates the in-house assessment script, the Zeroed.Tech machine key audit and the KB policy list into one NinjaOne-ready script. It does not look for compromise; that stays in `Detect CVE-2026-142748 NemesIIS.ps1`.
+
+- **Verdict:** `UNPATCHED`, `REVIEW`, `RESTART NEEDED` or `PATCHED`, written to the `iisPatchStatus` text field, e.g. `UNPATCHED: .NET ok, IIS-OOB MISSING, HTTP.sys MISSING (h2 reachable) | install failed KB5143581 [2026-12-21]`. Servers without IIS get `Not applicable (no IIS)`. Exit 0 = patched / not applicable, 2 = needs action, 1 = script failed.
+- **Checks:** System.Web.dll file version against the fixed build for the installed .NET line; the OS-keyed out-of-band and HTTP.sys KBs, or an OS revision at or above the fixed one (so a superseding cumulative still counts); which policy KBs are installed; failed install attempts from the Windows Update history; restart pending and workers started before a fix; HTTP/2 and HTTP/3 leak surface; auto-generated machineKey creation dates (information only, never changes the verdict).
+- **Script variables:** `IIS_AUDIT_KEYS` (machineKey audit, default on), `IIS_AUDIT_HISTORY` (Windows Update history, default on), `IIS_AUDIT_FORCE` (run without IIS), `IIS_AUDIT_EXTRA_KBS`, `IIS_AUDIT_START`, `NINJA_FIELD_NAME` (default `iisPatchStatus`, `none` skips), `NINJA_DETAIL_FIELD_NAME` (full per-check detail, off by default).
+- **Changes from the source scripts:**
+    - Runs on PowerShell 2.0 to 7 and in 32-bit PowerShell (no `Get-CimInstance`-only calls, `[ordered]`, `ConvertTo-Json`, or the IISAdministration / WebAdministration modules); no HTML report, no console-only output.
+    - The .NET 4.8 line on Windows 11 26H2 uses the 4.8.10011.0 fixed build from the Detect script; the assessment script would have read an unpatched 4.8.10000 as patched.
+    - "Patch loaded" compares worker start times to the fix install time. The assessment script compared the loaded module's file version, which Windows reads from the file on disk, so it can show the new version for a worker still running the old code.
+    - The machine key audit reads the registry only. The original mounted user profile hives (`reg load`), and its separate Reset script deletes keys; deleting keys is a change that logs users out and breaks farms, so it was not converted for RMM.
+    - The assessment script's per-app `targetFramework` mitigation scoring is not carried over: a mitigated-but-unpatched server is reported as unpatched.
+- **Gaps in the KB tables (from the source scripts, not verified against Microsoft):** no IISBleed KB is mapped for Server 2016, and nothing is mapped for Server 2008 R2 / 2012 / 2012 R2 (those report `REVIEW`; 2012 / 2012 R2 report `.NET NO FIX`). OS revisions are known for only some KBs; where none is known, an update that superseded the December KB shows as missing. In the policy list, `KB513464` was read as `KB5133464`; `KB1539776` could not be resolved and is left out (add it with `IIS_AUDIT_EXTRA_KBS`).
+- **Tested:** Windows PowerShell 5.1 (64-bit and 32-bit) and PowerShell 7 on Windows 11 26H2 with `-Force` (patched path), a simulated unpatched Server 2022 (UNPATCHED, exit 2), the no-IIS path, every script variable, and a parse check. Not yet tested: a real IIS server, Windows 7/8 and PowerShell 2.0, a failed-install entry in the update history, and the NinjaOne field writes.
+
 ## 2026-12-17
 
 ### Windows/OS/Security - Remotely Lock Computer (new script)
