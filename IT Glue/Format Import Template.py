@@ -568,14 +568,34 @@ class ITGlueImportValidator:
     
     def _check_extra_columns(self, headers: List[str]):
         """Check for unexpected columns that might cause issues."""
-        # Common columns that shouldn't be in imports
+        # Columns an IT Glue export has that its import templates don't
         problematic_columns = ['id', 'created_at', 'updated_at', 'resource_url', 'organization_id']
-        
+        header_lower = [h.lower() for h in headers]
+
+        if self.file_type == 'passwords':
+            # Password export columns that aren't in the password import template
+            problematic_columns += ['one_time_password', 'archived', 'shareable']
+            # resource_id embeds a password in a record, but only together with
+            # resource_type, and the IDs belong to the account it was exported from
+            if 'resource_type' not in header_lower:
+                problematic_columns.append('resource_id')
+
+        export_only = []
         for header in headers:
             if header.lower() in problematic_columns:
+                export_only.append(header)
                 self.warnings.append(f"Column '{header}' found in CSV")
-                self.warnings.append(f"  → This is typically an export-only field")
-                self.warnings.append(f"  → IT Glue may ignore or reject this column during import")
+                self.warnings.append(f"  → This is an export-only field, not part of the import template")
+                if header.lower() == 'resource_id':
+                    self.warnings.append(f"  → Without resource_type it can't embed the password, and the IDs")
+                    self.warnings.append(f"    belong to the account the data was exported from")
+                self.warnings.append(f"  → It can make the whole import fail: remove it, or set it to Ignore when matching columns")
+
+        if export_only:
+            self.fixes.append({
+                'type': 'drop_columns',
+                'columns': export_only
+            })
     
     def _check_hidden_characters(self, rows: List[Dict], headers: List[str]):
         """Check for non-printable and hidden characters."""
@@ -823,6 +843,11 @@ class ITGlueImportValidator:
                 if fix['type'] == 'fill_recommended_field':
                     print(f"  • Fill {fix['count']} empty '{fix['field']}' fields with default value")
         
+        if 'drop_columns' in fixable_types:
+            for fix in self.fixes:
+                if fix['type'] == 'drop_columns':
+                    print(f"  • Remove export-only columns: {', '.join(fix['columns'])}")
+
         if 'header_case' in fixable_types:
             print("  • Fix header case (lowercase required)")
         
@@ -1042,6 +1067,23 @@ class ITGlueImportValidator:
                         else:
                             print(f"  → Will leave password_category fields empty")
 
+            # Export-only columns: remove them from the fixed file
+            dropped_columns = []
+            for fix in self.fixes:
+                if fix['type'] == 'drop_columns':
+                    print(f"\n  Export-only columns: {', '.join(fix['columns'])}")
+                    print("  These aren't in the IT Glue import template and can make the whole import fail.")
+                    choice = input("  Remove them from the fixed file? (Y/n): ").strip().lower()
+                    if choice in ('', 'y', 'yes'):
+                        dropped_columns.extend(fix['columns'])
+                        print("  → Will remove them")
+                    else:
+                        print("  → Will keep them (set them to Ignore when matching columns)")
+
+            if dropped_columns:
+                headers = [h for h in headers if h not in dropped_columns]
+                fixes_applied.add('columns_dropped')
+
             # Line breaks inside fields: flatten them or keep them quoted
             line_break_sep = None
             line_break_count = sum(1 for fix in self.fixes if fix['type'] == 'line_breaks')
@@ -1199,6 +1241,8 @@ class ITGlueImportValidator:
                 print(f"   • Removed whitespace-only cells (made them empty)")
             if 'null_chars_removed' in fixes_applied:
                 print(f"   • Removed NULL characters")
+            if 'columns_dropped' in fixes_applied:
+                print(f"   • Removed export-only columns: {', '.join(dropped_columns)}")
             if 'line_breaks_flattened' in fixes_applied:
                 print(f"   • Replaced line breaks inside fields with '{line_break_sep}'")
             if 'double_linefeeds_fixed' in fixes_applied:
@@ -1230,8 +1274,11 @@ class ITGlueImportValidator:
             print(f"   1. Review the fixed file: {os.path.basename(output_path)}")
             print(f"   2. MANUALLY FIX any URL fields that contain credentials (marked in validation)")
             print(f"   3. Delete any incomplete rows (only org name filled)")
-            print(f"   4. Test import with first 5-10 rows only")
-            print(f"   5. If successful, import the full file")
+            print(f"   4. On the import screen, set any column you don't want imported to Ignore")
+            print(f"      and turn on Allow partial import, so one bad row doesn't reject the")
+            print(f"      whole file and IT Glue reports which rows failed")
+            print(f"   5. Test import with first 5-10 rows only")
+            print(f"   6. If successful, import the full file")
             
         except Exception as e:
             print(f"\n❌ Error creating fixed file: {str(e)}")
@@ -1310,4 +1357,18 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\nCancelled.")
+    except Exception:
+        import traceback
+        traceback.print_exc()
+    finally:
+        # Keep the window open when the script was double-clicked, so the
+        # results can be read before it closes
+        if sys.stdin and sys.stdin.isatty():
+            try:
+                input("\nPress Enter to exit...")
+            except (EOFError, KeyboardInterrupt):
+                pass
