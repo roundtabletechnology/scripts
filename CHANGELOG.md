@@ -17,6 +17,7 @@ All notable changes to this repository are documented here. Entries are grouped 
 - **Windows line endings (the actual cause).** IT Glue's password import rejects a file whose rows end with LF only, saying "nothing was imported" and giving no reason, even for a single valid row. An IT Glue export's `passwords.csv` uses LF. Converting it to CRLF (Notepad++ Edit > EOL Conversion > Windows) let the full 113-row export import with no other edits. This is why the same data imported after IT Glue support opened and saved it in Excel. The fixed file is now written with CRLF row endings (line breaks kept inside a field stay `\n`, as Excel writes them), and validation reports LF-only files as an error.
 - **BOM is a warning now.** Files saved by Excel with a UTF-8 BOM imported into IT Glue, so a BOM is no longer reported as a certain failure. The fixed file still leaves it out.
 - **Tested** on made-up LF and CRLF files: the LF file is flagged and its fixed copy has CRLF row endings, and the CRLF file passes.
+- **Double BOM.** A file starting with two BOMs (e.g. after being converted more than once) kept the second one in its first header: that column wasn't recognized (e.g. `organization` reported missing), and the fixed file was written with a BOM despite "UTF-8 BOM removed" (the verify step then warned "BOM still present"). Extra BOMs are now stripped from the headers when reading. Tested with one and two BOMs: neither fixed file has a BOM.
 
 ## 2026-12-21
 

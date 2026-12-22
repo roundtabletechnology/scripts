@@ -74,6 +74,10 @@ class ITGlueImportValidator:
         try:
             with open(self.csv_path, 'r', encoding='utf-8-sig', newline='') as f:
                 reader = csv.DictReader(f)
+                # utf-8-sig strips one BOM; a file converted more than once can
+                # start with another, which would end up in the first header
+                if reader.fieldnames:
+                    reader.fieldnames = [h.lstrip('\ufeff') for h in reader.fieldnames]
                 rows = list(reader)
                 headers = reader.fieldnames
                 
@@ -903,6 +907,8 @@ class ITGlueImportValidator:
             # Read the file
             with open(self.csv_path, 'r', encoding='utf-8-sig', newline='') as f:
                 reader = csv.DictReader(f)
+                # Strip any extra BOM so it isn't written back out (see validate)
+                reader.fieldnames = [h.lstrip('\ufeff') for h in reader.fieldnames]
                 headers = list(reader.fieldnames)
                 rows = list(reader)
             
