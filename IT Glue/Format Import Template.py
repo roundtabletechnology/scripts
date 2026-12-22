@@ -53,7 +53,10 @@ class ITGlueImportValidator:
         self.file_type: Optional[str] = None
         # Track rows with empty required fields for fixing
         self.empty_required_fields: Dict[str, List[int]] = {}
-        
+        # Row number (as Excel shows it) -> (first, last) line in the file.
+        # A field with line breaks makes one row span several lines.
+        self.record_lines: Dict[int, Tuple[int, int]] = {}
+
     def validate(self) -> Tuple[bool, List[str], List[str]]:
         """Run all validations on the CSV file."""
         print(f"\n{'='*60}")
@@ -79,6 +82,14 @@ class ITGlueImportValidator:
                     print(f"{'='*60}\n")
                     return False, self.errors, self.warnings
                 
+                self._map_record_lines()
+
+                # Values past the last header (trailing commas) land under the
+                # key None and break the per-field checks. Drop them here;
+                # _check_trailing_delimiters reports them from the raw file.
+                for row in rows:
+                    row.pop(None, None)
+
                 # Detect file type from headers first, then filename
                 self._detect_file_type(headers)
                 
@@ -142,6 +153,22 @@ class ITGlueImportValidator:
         
         return len(self.errors) == 0, self.errors, self.warnings
     
+    def _map_record_lines(self):
+        """Record which file lines each row spans (rows with line breaks span several)."""
+        with open(self.csv_path, 'r', encoding='utf-8-sig', newline='') as f:
+            reader = csv.reader(f)
+            previous_line = 0
+            for idx, _ in enumerate(reader, start=1):
+                self.record_lines[idx] = (previous_line + 1, reader.line_num)
+                previous_line = reader.line_num
+
+    def _lines_label(self, row_number: int) -> str:
+        """Return ' (file lines X-Y)' when a row spans more than one line."""
+        first, last = self.record_lines.get(row_number, (row_number, row_number))
+        if last > first:
+            return f" (file lines {first}-{last})"
+        return ""
+
     def _detect_file_type(self, headers: List[str]):
         """Detect file type from headers first, then filename."""
         # Check headers for type-specific fields
@@ -224,32 +251,30 @@ class ITGlueImportValidator:
     
     def _check_trailing_delimiters(self, rows: List[Dict], headers: List[str]):
         """Check for trailing commas/delimiters that create phantom columns."""
-        # Read raw file to check for trailing commas
+        # Parse with the csv module, not line by line: a quoted field with
+        # line breaks spans several lines and would be miscounted
         try:
-            with open(self.csv_path, 'r', encoding='utf-8-sig') as f:
-                lines = f.readlines()
-                
-            expected_commas = len(headers) - 1
-            
-            for idx, line in enumerate(lines[1:], start=2):  # Skip header
-                if line.strip():  # Skip empty lines
-                    # Count commas not inside quotes
-                    comma_count = 0
-                    in_quotes = False
-                    for char in line:
-                        if char == '"':
-                            in_quotes = not in_quotes
-                        elif char == ',' and not in_quotes:
-                            comma_count += 1
-                    
-                    if comma_count > expected_commas:
-                        self.warnings.append(f"Row {idx}: Has {comma_count - expected_commas} extra comma(s) at end of line")
-                        self.warnings.append(f"  → This creates phantom empty columns")
-                        self.warnings.append(f"  → Remove trailing commas from this row")
-                        self.fixes.append({
-                            'type': 'trailing_delimiters',
-                            'row': idx
-                        })
+            with open(self.csv_path, 'r', encoding='utf-8-sig', newline='') as f:
+                reader = csv.reader(f)
+                next(reader, None)  # Skip header
+                records = list(reader)
+
+            expected = len(headers)
+
+            for idx, record in enumerate(records, start=2):
+                extra = record[expected:]
+                if extra and any(v.strip() for v in extra):
+                    self.errors.append(f"Row {idx}{self._lines_label(idx)}: Has {len(extra)} more field(s) than there are headers, with data in them")
+                    self.errors.append(f"  → Usually an unquoted comma inside a value, which shifts the columns")
+                    self.errors.append(f"  → Fix this row by hand: the fixed file drops values past the last column")
+                elif extra:
+                    self.warnings.append(f"Row {idx}{self._lines_label(idx)}: Has {len(extra)} extra comma(s) at end of row")
+                    self.warnings.append(f"  → This creates phantom empty columns")
+                    self.warnings.append(f"  → Remove trailing commas from this row")
+                    self.fixes.append({
+                        'type': 'trailing_delimiters',
+                        'row': idx
+                    })
         except Exception:
             pass  # Skip if we can't read the raw file
     
@@ -315,6 +340,26 @@ class ITGlueImportValidator:
                         'correct': expected
                     })
     
+    def _check_incomplete_rows(self, rows: List[Dict], headers: List[str]):
+        """Check for rows where only the organization is filled in."""
+        org_field = next((h for h in headers if h.lower() == 'organization'), None)
+        if not org_field:
+            return
+
+        for idx, row in enumerate(rows, start=2):
+            org_value = row.get(org_field)
+            if not org_value or not org_value.strip():
+                continue
+            other_data = any(
+                isinstance(value, str) and value.strip()
+                for field, value in row.items()
+                if field is not None and field != org_field
+            )
+            if not other_data:
+                self.warnings.append(f"Row {idx}: Only the organization is filled in ('{org_value.strip()}')")
+                self.warnings.append(f"  → This row has nothing to import besides the organization name")
+                self.warnings.append(f"  → Delete it or fill in the rest of the row (it is not removed automatically)")
+
     def _check_empty_required_fields(self, rows: List[Dict], headers: List[str]):
         """Check for empty values in required fields."""
         if not self.file_type:
@@ -570,9 +615,12 @@ class ITGlueImportValidator:
         
         for idx, row in enumerate(rows, start=2):
             for field, value in row.items():
-                if value:
+                if value and isinstance(value, str):
+                    # Windows line endings: a blank line is \r\n\r\n, which
+                    # contains neither \r\r nor \n\n until it is normalized
+                    normalized = value.replace('\r\n', '\n')
                     for char, char_name in problematic_chars.items():
-                        if char in value:
+                        if char in normalized:
                             self.warnings.append(f"Row {idx}, Field '{field}': Contains {char_name}")
                             self.warnings.append(f"  → This can cause CSV parsing errors")
                             self.fixes.append({
@@ -586,10 +634,10 @@ class ITGlueImportValidator:
         """Check for line breaks in fields - these need to be properly quoted."""
         for idx, row in enumerate(rows, start=2):
             for field, value in row.items():
-                if value and ('\n' in value or '\r' in value):
-                    # Line breaks need proper quoting
-                    self.warnings.append(f"Row {idx}, Field '{field}': Contains line breaks")
-                    self.warnings.append(f"  → Will be properly quoted in fixed file")
+                if value and isinstance(value, str) and ('\n' in value or '\r' in value):
+                    self.warnings.append(f"Row {idx}{self._lines_label(idx)}, Field '{field}': Contains line breaks")
+                    self.warnings.append(f"  → Line breaks inside a field can break IT Glue imports, even when quoted")
+                    self.warnings.append(f"  → The fixed file can flatten them onto one line (you choose the separator)")
                     self.fixes.append({
                         'type': 'line_breaks',
                         'row': idx,
@@ -785,7 +833,7 @@ class ITGlueImportValidator:
         if 'special_chars' in fixable_types:
             print("  • Remove problematic special characters (double line feeds, etc.)")
         if 'line_breaks' in fixable_types:
-            print("  • Properly quote fields with line breaks")
+            print("  • Flatten line breaks inside fields onto one line (or keep them quoted)")
         if 'commas_in_field' in fixable_types:
             print("  • Properly quote fields with commas")
         if 'url_spaces' in fixable_types:
@@ -993,9 +1041,45 @@ class ITGlueImportValidator:
                             print(f"  → Will use '{fill_defaults[field]}' for {count} empty password_category fields")
                         else:
                             print(f"  → Will leave password_category fields empty")
-            
+
+            # Line breaks inside fields: flatten them or keep them quoted
+            line_break_sep = None
+            line_break_count = sum(1 for fix in self.fixes if fix['type'] == 'line_breaks')
+            if line_break_count:
+                print(f"\n  {line_break_count} field(s) contain line breaks.")
+                print("  Line breaks inside a field can break IT Glue imports, even when quoted.")
+                print("  Replace each line break (and any blank lines) with:")
+                print("    1. ' | '  (recommended)")
+                print("    2. '<br>' (for rich-text fields such as notes)")
+                print("    3. a space")
+                print("    4. Keep the line breaks (quoted)")
+
+                choice = input("\n  Enter option (1-4, or press Enter for ' | '): ").strip()
+
+                if choice == '2':
+                    line_break_sep = '<br>'
+                elif choice == '3':
+                    line_break_sep = ' '
+                elif choice == '4':
+                    line_break_sep = None
+                    print("  → Will keep line breaks (blank lines inside fields are still removed)")
+                else:
+                    line_break_sep = ' | '
+
+                if line_break_sep is not None:
+                    print(f"  → Will replace line breaks with '{line_break_sep}'")
+
             # Apply fixes to rows
             for row in rows:
+                # Values past the last header (trailing commas) are stored under
+                # the key None; drop them so they aren't processed or written
+                extra_values = row.pop(None, None)
+                if extra_values:
+                    if any(isinstance(v, str) and v.strip() for v in extra_values):
+                        fixes_applied.add('extra_values_dropped')
+                    else:
+                        fixes_applied.add('trailing_delimiters_removed')
+
                 # Fill empty required/recommended fields with defaults
                 for field, default_value in fill_defaults.items():
                     if default_value:
@@ -1037,13 +1121,23 @@ class ITGlueImportValidator:
                             value = value.replace('\x00', '')
                             fixes_applied.add('null_chars_removed')
                         
-                        # Replace double line feeds with single
-                        if '\r\r' in value:
-                            value = value.replace('\r\r', '\r')
-                            fixes_applied.add('double_linefeeds_fixed')
-                        if '\n\n' in value:
-                            value = value.replace('\n\n', '\n')
-                            fixes_applied.add('double_linefeeds_fixed')
+                        # Line breaks inside the field (\r\n, \r or \n)
+                        if '\r' in value or '\n' in value:
+                            if line_break_sep is not None:
+                                # One separator per run of line breaks, blank
+                                # lines and the spaces around them
+                                value = re.sub(r'[ \t]*(?:\r\n|\r|\n)(?:[ \t]*(?:\r\n|\r|\n))*[ \t]*',
+                                               line_break_sep, value)
+                                fixes_applied.add('line_breaks_flattened')
+                            else:
+                                # Keep them, but use \n to match the row endings
+                                # and remove blank lines
+                                normalized = value.replace('\r\n', '\n').replace('\r', '\n')
+                                normalized = re.sub(r'[ \t]+\n', '\n', normalized)
+                                collapsed = re.sub(r'\n[ \t]*(?:\n[ \t]*)+', '\n', normalized)
+                                if collapsed != normalized:
+                                    fixes_applied.add('double_linefeeds_fixed')
+                                value = collapsed
                         
                         # Remove zero-width and hidden characters
                         zero_width_chars = ['\u200b', '\u200c', '\u200d', '\ufeff']
@@ -1105,8 +1199,14 @@ class ITGlueImportValidator:
                 print(f"   • Removed whitespace-only cells (made them empty)")
             if 'null_chars_removed' in fixes_applied:
                 print(f"   • Removed NULL characters")
+            if 'line_breaks_flattened' in fixes_applied:
+                print(f"   • Replaced line breaks inside fields with '{line_break_sep}'")
             if 'double_linefeeds_fixed' in fixes_applied:
-                print(f"   • Fixed double line feeds (\\n\\n → \\n)")
+                print(f"   • Removed blank lines inside fields")
+            if 'trailing_delimiters_removed' in fixes_applied:
+                print(f"   • Removed trailing commas (phantom columns)")
+            if 'extra_values_dropped' in fixes_applied:
+                print(f"   • ⚠️  Dropped values past the last column - check those rows against the original")
             if 'fields_quoted' in fixes_applied:
                 print(f"   • Properly quoted fields with commas/line breaks")
             if 'whitespace_trimmed' in fixes_applied:

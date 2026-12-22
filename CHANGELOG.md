@@ -2,6 +2,16 @@
 
 All notable changes to this repository are documented here. Entries are grouped by date where commit history allows, otherwise by theme.
 
+## 2026-12-22
+
+### IT Glue - Format Import Template.py: line breaks in fields, and validation fixed
+
+- **Validation never finished.** It called `_check_incomplete_rows`, which did not exist, so every run stopped after the required-column check with a "Data structure error", and the later checks (line breaks, special characters, duplicates, URLs, emails, dates, trailing commas and more) never ran or offered fixes. The method is added: it warns about rows where only the organization is filled in.
+- **Line breaks inside fields can now be flattened.** An export's multi-line fields (such as password notes) are valid quoted CSV, but they can break IT Glue imports. The fix step asks what to put in place of each line break, and of any blank lines with it: ` | ` (default), `<br>`, a space, or keep the line breaks (quoted, with blank lines removed and `\n` line endings to match the rows). The line-break warning now gives the file lines the row spans, since one row then covers several lines in a text editor (row numbers match Excel).
+- **Windows line endings.** A blank line inside a field is `\r\n\r\n`, which the double-line-feed check and fix (`\n\n`, `\r\r`) never matched. Both now normalize line endings first.
+- **Trailing commas.** The check read the file line by line, so a multi-line field was counted as several rows with wrong comma counts. It now uses the CSV parser. Trailing commas also crashed validation (duplicate-row check) and the fix step (the extra values have no column name); both now drop those values. A row with data past the last column is an error, and the fixed file says when it dropped such values.
+- **Tested** with Python 3.11 on generated files, including the multi-line password row that prompted this, with Windows line endings: each separator option, keeping line breaks, trailing commas, and a row with an extra value.
+
 ## 2026-12-21
 
 ### Windows/CVE Mitigations - IIS audit split back into patch status and compromise check
