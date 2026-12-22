@@ -18,6 +18,7 @@ All notable changes to this repository are documented here. Entries are grouped 
 - **BOM is a warning now.** Files saved by Excel with a UTF-8 BOM imported into IT Glue, so a BOM is no longer reported as a certain failure. The fixed file still leaves it out.
 - **Tested** on made-up LF and CRLF files: the LF file is flagged and its fixed copy has CRLF row endings, and the CRLF file passes.
 - **Double BOM.** A file starting with two BOMs (e.g. after being converted more than once) kept the second one in its first header: that column wasn't recognized (e.g. `organization` reported missing), and the fixed file was written with a BOM despite "UTF-8 BOM removed" (the verify step then warned "BOM still present"). Extra BOMs are now stripped from the headers when reading. Tested with one and two BOMs: neither fixed file has a BOM.
+- **Header and exit codes (CONTRIBUTING).** Added the missing header docstring (SYNOPSIS, DESCRIPTION, INPUT, OUTPUT, EXIT CODES, REQUIREMENTS, EXAMPLES, SOURCES), including what errors and warnings it reports and the lessons from the password import above. The script now exits 0 when no file has errors and 1 when one does, when there is no file to check, or when it fails (it always exited 0). Tested: a clean file exits 0, an LF-only file and a missing file exit 1.
 
 ## 2026-12-21
 

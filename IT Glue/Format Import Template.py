@@ -1,4 +1,75 @@
 #!/usr/bin/env python3
+"""
+Format Import Template.py
+
+SYNOPSIS
+    Checks IT Glue import CSV files for problems that make imports fail, and
+    writes a fixed copy.
+
+DESCRIPTION
+    Reads a CSV meant for IT Glue's CSV import (passwords, configurations,
+    contacts, locations, flexible assets, organizations or SSL certificates),
+    works out its type from the headers or the file name, and reports:
+
+      Errors    missing required columns or empty required fields, header case
+                ('Name' instead of 'name'), whitespace-only cells, unbalanced
+                quotes, rows with data past the last column, invalid emails,
+                dates and URLs, placeholder, too-short or space-padded
+                organization names, values over 65,535 characters, a file with
+                no data rows, and rows that end with LF only (Unix line endings)
+      Warnings  UTF-8 BOM, line breaks and blank lines inside fields, trailing
+                commas, column count mismatches, hidden characters, duplicate
+                rows and names, export-only columns (id, resource_id, archived,
+                ...), rows with only the organization filled in, inconsistent
+                organization names, unknown password categories, and very
+                large files
+
+    It then offers to write <name>_fixed.csv beside the original, asking first
+    about anything that needs a choice: placeholders for empty required fields,
+    a default password category, whether to remove export-only columns, and
+    what to put in place of line breaks inside fields (' | ', '<br>', a space,
+    or keep them). The original file is never changed.
+
+    What re-importing an IT Glue password export taught (December 2026):
+      * IT Glue's password import rejects a file whose rows end with LF only,
+        with "nothing was imported" and no reason, even for one valid row.
+        IT Glue's own export uses LF. Opening and saving in Excel converts it
+        to CRLF, which is why the same data imported for IT Glue support. The
+        fixed file always uses CRLF.
+      * A UTF-8 BOM did not stop an import. The fixed file leaves it out anyway.
+      * Export columns that are not in the import template (id, resource_id,
+        one_time_password, archived, shareable) should be removed or set to
+        Ignore on the import screen.
+      * With Allow partial import off, one bad row rejects the whole file.
+        Turn it on to see which rows fail.
+
+INPUT
+    The path of a CSV file, as the first argument. Without one, every .csv in
+    the script's folder is checked (including _fixed.csv files from an earlier
+    run); if there are none, it asks for a path (drag and drop works).
+
+OUTPUT
+    The report in the console. When fixes are accepted, <name>_fixed.csv in
+    the same folder, in UTF-8 without a BOM and with CRLF line endings. An
+    existing _fixed.csv is overwritten. When run in a console window (e.g.
+    double-clicked), it waits for Enter before closing.
+
+EXIT CODES
+    0  No errors in any file checked (warnings are allowed)
+    1  Errors in at least one file, no file to check, or the script failed
+
+REQUIREMENTS
+    Python 3.6 or later, standard library only. Windows, macOS or Linux.
+
+EXAMPLES
+    python "Format Import Template.py"
+    python "Format Import Template.py" "C:\\Users\\me\\Downloads\\passwords.csv"
+
+SOURCES
+    https://help.itglue.kaseya.com/help/Content/1-admin/import-and-export/importing-passwords.html
+    https://help.itglue.kaseya.com/help/Content/1-admin/import-and-export/importing-csv-data-into-your-account.html
+    https://help.itglue.kaseya.com/help/Content/1-admin/import-and-export/file-import-and-matching-guide.html
+"""
 import csv
 import os
 import re
@@ -1356,8 +1427,8 @@ def get_csv_files(script_dir: Path, provided_path: str = None) -> List[Path]:
         return []
 
 
-def main():
-    """Main function to validate CSV files."""
+def main() -> int:
+    """Validate the CSV files and return the exit code (0 no errors, 1 errors)."""
     script_dir = Path(__file__).parent
     
     # Check if filename was provided as command line argument
@@ -1367,7 +1438,7 @@ def main():
     
     if not csv_files:
         print("\nNo files to validate. Exiting.")
-        return
+        return 1
     
     print(f"\nFound {len(csv_files)} CSV file(s) to validate\n")
     
@@ -1387,10 +1458,14 @@ def main():
             print(f"{status} | {filename} | Errors: {error_count}, Warnings: {warning_count}")
         print()
 
+    # Errors (not warnings) in any file make the run a failure
+    return 0 if all(is_valid for _, is_valid, _, _ in results) else 1
+
 
 if __name__ == "__main__":
+    exit_code = 1  # Stays 1 if main() is interrupted or fails
     try:
-        main()
+        exit_code = main()
     except KeyboardInterrupt:
         print("\nCancelled.")
     except Exception:
@@ -1404,3 +1479,4 @@ if __name__ == "__main__":
                 input("\nPress Enter to exit...")
             except (EOFError, KeyboardInterrupt):
                 pass
+    sys.exit(exit_code)
