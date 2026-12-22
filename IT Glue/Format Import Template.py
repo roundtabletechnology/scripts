@@ -126,7 +126,8 @@ class ITGlueImportValidator:
                 self._check_column_count(headers, rows)
                 self._check_quotes_balance(rows, headers)
                 self._check_trailing_delimiters(rows, headers)
-                
+                self._check_line_endings()
+
         except UnicodeDecodeError:
             self.errors.append("File encoding error. File must be UTF-8 encoded.")
             self.errors.append("  → Save as 'CSV UTF-8' (NOT 'CSV UTF-8 with BOM')")
@@ -224,10 +225,11 @@ class ITGlueImportValidator:
     def _check_bom(self, headers: List[str], has_bom: bool):
         """Check for BOM in headers."""
         if has_bom or (headers and headers[0].startswith('\ufeff')):
-            self.errors.append("File has UTF-8 BOM (Byte Order Mark) - IT Glue imports WILL FAIL")
-            self.errors.append("  → BOM is an invisible character that breaks IT Glue imports")
-            self.errors.append("  → Use the 'Create Fixed File' option below to remove it")
-            self.errors.append("  → Or manually: Save as 'CSV UTF-8' (NOT 'CSV UTF-8 with BOM')")
+            # Files saved by Excel with a BOM have imported into IT Glue, so this
+            # is a warning, not an error. The fixed file leaves it out anyway.
+            self.warnings.append("File has UTF-8 BOM (Byte Order Mark)")
+            self.warnings.append("  → An invisible character at the start of the file that some importers mishandle")
+            self.warnings.append("  → The fixed file is saved without it")
             self.fixes.append({
                 'type': 'bom',
                 'message': 'Remove UTF-8 BOM from file'
@@ -278,6 +280,24 @@ class ITGlueImportValidator:
         except Exception:
             pass  # Skip if we can't read the raw file
     
+    def _check_line_endings(self):
+        """Check that rows end with \\r\\n (Windows line endings)."""
+        # The header row never spans lines, so its ending shows what the file uses
+        try:
+            with open(self.csv_path, 'rb') as f:
+                first_line = f.readline()
+        except Exception:
+            return
+
+        if first_line.endswith(b'\n') and not first_line.endswith(b'\r\n'):
+            self.errors.append("Rows end with LF only (Unix line endings), not CRLF (Windows)")
+            self.errors.append("  → IT Glue's password import rejects these with 'nothing was imported'")
+            self.errors.append("  → The fixed file uses CRLF, or in Notepad++: Edit > EOL Conversion > Windows (CR LF)")
+            self.fixes.append({
+                'type': 'line_endings',
+                'message': 'Use Windows line endings (CRLF)'
+            })
+
     def _check_required_fields(self, headers: List[str]):
         """Check for required fields based on file type."""
         if self.file_type and self.file_type in self.REQUIRED_FIELDS:
@@ -852,7 +872,7 @@ class ITGlueImportValidator:
             print("  • Fix header case (lowercase required)")
         
         if 'bom' in fixable_types:
-            print("  • Remove UTF-8 BOM (CRITICAL)")
+            print("  • Remove UTF-8 BOM")
         if 'whitespace_only' in fixable_types:
             print("  • Remove whitespace-only cells (CRITICAL)")
         if 'special_chars' in fixable_types:
@@ -867,6 +887,8 @@ class ITGlueImportValidator:
             print("  • Remove hidden/zero-width characters")
         if 'trailing_delimiters' in fixable_types:
             print("  • Remove trailing commas/delimiters")
+        if 'line_endings' in fixable_types:
+            print("  • Use Windows line endings (CRLF) (CRITICAL for password imports)")
         
         response = input("\nWould you like to create a fixed version of this file? (y/n): ").strip().lower()
         
@@ -1172,8 +1194,8 @@ class ITGlueImportValidator:
                                                line_break_sep, value)
                                 fixes_applied.add('line_breaks_flattened')
                             else:
-                                # Keep them, but use \n to match the row endings
-                                # and remove blank lines
+                                # Keep them as \n inside the quoted field, as
+                                # Excel does, and remove blank lines
                                 normalized = value.replace('\r\n', '\n').replace('\r', '\n')
                                 normalized = re.sub(r'[ \t]+\n', '\n', normalized)
                                 collapsed = re.sub(r'\n[ \t]*(?:\n[ \t]*)+', '\n', normalized)
@@ -1206,7 +1228,10 @@ class ITGlueImportValidator:
             # Write fixed file without BOM
             with open(output_path, 'wb') as f:
                 # Write header
-                header_line = ','.join(headers) + '\n'
+                # Rows end with \r\n (Windows line endings), as Excel writes them.
+                # IT Glue's password import rejects a file whose rows end with
+                # \n only, with "nothing was imported" and no reason given.
+                header_line = ','.join(headers) + '\r\n'
                 f.write(header_line.encode('utf-8'))
                 
                 # Write rows
@@ -1221,7 +1246,7 @@ class ITGlueImportValidator:
                             value = '"' + value.replace('"', '""') + '"'
                             fixes_applied.add('fields_quoted')
                         row_values.append(value)
-                    row_line = ','.join(row_values) + '\n'
+                    row_line = ','.join(row_values) + '\r\n'
                     f.write(row_line.encode('utf-8'))
             
             # Print summary
@@ -1261,6 +1286,7 @@ class ITGlueImportValidator:
                 print(f"   • Removed hidden/zero-width characters")
             
             print(f"   • UTF-8 BOM removed (saved without BOM)")
+            print(f"   • Saved with Windows line endings (CRLF)")
             
             # Verify the fix worked
             with open(output_path, 'rb') as f:
