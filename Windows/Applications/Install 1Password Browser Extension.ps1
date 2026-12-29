@@ -35,9 +35,8 @@
 
     Exit codes: 0 = policy set for all browsers, 1 = failed for at least one.
 
-    Attribution: adapted from a script whose original author and source are unknown
-    (searched the web and GitHub 2026-12-29, no match). Add the credit here if the
-    source is found.
+    Attribution: adapted from a script believed to be by Jeff Pelletier (not
+    confirmed; no published copy found).
 
     Sources:
       https://support.1password.com/deploy-1password-browser/
