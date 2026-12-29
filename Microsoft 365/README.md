@@ -30,6 +30,7 @@ See [HOWTO.md](../HOWTO.md) for guidance on downloading and running scripts. See
 
 | Script | Description |
 |---|---|
+| [Get Account Status by Email Address.ps1](Reporting/Get%20Account%20Status%20by%20Email%20Address.ps1) | Checks a typed, pasted or CSV list of email addresses (or every account, if no list is given) and reports whether each account exists, can sign in and is licensed. Matches aliases; read-only |
 | [Get Mailbox Usage.ps1](Reporting/Get%20Mailbox%20Usage.ps1) | Exports a mailbox size and usage report for the tenant |
 
 ## Security and Compliance

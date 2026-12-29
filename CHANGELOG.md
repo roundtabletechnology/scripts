@@ -4,6 +4,12 @@ All notable changes to this repository are documented here. Entries are grouped 
 
 ## 2026-12-29
 
+### Microsoft 365/Reporting - Get Account Status by Email Address.ps1
+
+- **New script.** Checks email addresses against a tenant through Microsoft Graph (read-only) and reports account (active, deleted, not found), sign-in (enabled, blocked) and license (yes, free only, expired, no), on screen and as a CSV in `C:\Temp`. Addresses can be typed, pasted, passed with `-Email` or read from a CSV. With no list (Enter at the prompt, or `-All`) it reports every account.
+- **Matching** is by sign-in name, primary email or any alias. An address whose domain is not in the tenant is flagged, in case of a sign-in to the wrong tenant. Each run signs in fresh, so a session left open for another customer is not reused.
+- **Tested** in Windows PowerShell 5.1 and PowerShell 7 against a simulated tenant with made-up accounts. Not yet run against a real tenant.
+
 ### Windows/Applications - Install 1Password Browser Extension.ps1
 
 - **Added to the library**, adapted from a script believed to be by Jeff Pelletier (not confirmed; no published copy found). Force-installs and pins 1Password in Chrome, Edge, Brave and Firefox through each browser's machine-wide `ExtensionSettings` policy.
