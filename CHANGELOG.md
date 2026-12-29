@@ -2,6 +2,15 @@
 
 All notable changes to this repository are documented here. Entries are grouped by date where commit history allows, otherwise by theme.
 
+## 2026-12-29
+
+### Windows/Applications - Remove 1Password Browser Extension.ps1
+
+- **New script.** Undoes a registry-based deployment of the 1Password extension in Chrome, Edge, Brave and Firefox: force-install and allow lists, `ExtensionSettings` (subkeys or a JSON value), `3rdparty` settings and non-policy `Extensions` keys, in HKLM and signed-in users' hives. Entries for other extensions are kept. The extension IDs match `Mac/MDM Custom Payloads/1Password Extension.plist`.
+- **Extension files.** Chrome, Edge and Brave uninstall a force-installed extension themselves once the policy is gone; profiles that still hold it are listed. Firefox does not, so its add-on file is deleted from every profile (exit 2 if Firefox is running: run again once it is closed).
+- **Not touched:** the 1Password desktop app and policies that disable the browsers' own password managers. Warns if local Group Policy or Firefox's `policies.json` would bring the extension back.
+- **Tested** in Windows PowerShell 5.1 (64- and 32-bit) and PowerShell 7 against a test registry key and a made-up user profile. Not yet run against real browser policies, from NinjaOne, or on PowerShell 2.0 (only its JSON fallback was tested, under 5.1).
+
 ## 2026-12-22
 
 ### IT Glue - Format Import Template.py: line breaks in fields, and validation fixed

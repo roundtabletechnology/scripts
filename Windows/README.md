@@ -56,6 +56,7 @@ Scripts are organized into subfolders by function. For guidance on downloading a
 | [Install Splashtop SOS.ps1](Applications/Install%20Splashtop%20SOS.ps1) | Installs Splashtop SOS remote support client |
 | [Install WireGuard.ps1](Applications/Install%20WireGuard.ps1) | Installs WireGuard VPN client via winget or direct MSI download, enables limited non-admin tunnel management, and optionally deploys a tunnel config from a Ninja custom field |
 | [PreStage JumpCloud Migration.ps1](Applications/PreStage%20JumpCloud%20Migration.ps1) | Prepares a device for JumpCloud migration before agent installation |
+| [Remove 1Password Browser Extension.ps1](Applications/Remove%201Password%20Browser%20Extension.ps1) | Removes the 1Password extension and its force-install policies and registry keys from Chrome, Edge, Brave and Firefox; other extensions are kept. `-DryRun` lists what would be removed |
 | [Remove Dell OEM Software.ps1](Applications/Remove%20Dell%20OEM%20Software.ps1) | Removes Dell bloatware and OEM preinstalled applications |
 | [Remove HP Bloatware.ps1](Applications/Remove%20HP%20Bloatware.ps1) | Removes HP bloatware and OEM preinstalled applications |
 | [Remove HP Wolf Security.vbs](Applications/Remove%20HP%20Wolf%20Security.vbs) | Removes HP Wolf Security when the standard uninstaller fails |
