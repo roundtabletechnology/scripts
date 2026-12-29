@@ -29,7 +29,17 @@
                  Free only   only free licenses, such as Power Automate Free
                  Expired     only licenses whose subscription has lapsed
                  No          no license. Normal for shared mailboxes and guests.
+      MailboxType  (with -MailboxType) User, Shared, Room, Equipment, or None if the
+                 account has no mailbox in Exchange Online. Otherwise Not checked.
       Result     OK, or what is wrong
+
+    With -MailboxType, Result also takes the mailbox type into account:
+      - Shared, room and equipment mailboxes are OK with sign-in blocked and no
+        license, which is their normal setup.
+      - A shared mailbox with sign-in enabled is flagged. So is a room or equipment
+        mailbox, unless it is licensed (Teams Rooms accounts need both).
+      - Not checked: shared mailboxes over 50 GB, or with an archive or litigation
+        hold, do need a license.
 
     The tenant that was checked is shown on screen. If an address is not found and
     its domain is not in that tenant, Result says so (a sign of the wrong tenant).
@@ -48,6 +58,11 @@
 .PARAMETER All
     Report every account in the tenant without asking for a list.
 
+.PARAMETER MailboxType
+    Also look up each account's mailbox type in Exchange Online. This needs a second
+    sign-in, with an account that can read mailboxes (such as Global Reader or
+    Exchange Administrator). When the list is typed or pasted, the script asks.
+
 .PARAMETER TenantId
     Tenant ID or domain to sign in to. Use it to reach a customer tenant with a
     partner (GDAP) account. Default: the home tenant of the account you sign in with.
@@ -56,17 +71,25 @@
     CSV report to write. Default: C:\Temp\Account Status <tenant> <date-time>.csv
 
 .PARAMETER UseDeviceCode
-    Sign in with a code in any browser, if the normal sign-in window fails.
+    Sign in with a code in any browser, if the normal sign-in window fails. For the
+    Exchange sign-in this works in PowerShell 7 only.
+
+.PARAMETER ExchangeWorkerFile
+    Internal, with ExchangeAccount and ExchangeOrganization: the script starts itself
+    with these to read Exchange Online. Do not use them.
 
 .NOTES
     Context: technician workstation (interactive), Windows PowerShell 5.1 or
     PowerShell 7. Administrator is not needed. Installs the
-    Microsoft.Graph.Authentication module for the current user if it is missing.
+    Microsoft.Graph.Authentication module for the current user if it is missing, and
+    ExchangeOnlineManagement for -MailboxType. The Exchange part runs in a second
+    PowerShell process, because the two modules can conflict in one session.
 
     Graph permissions (delegated, read-only): User.Read.All, Organization.Read.All.
     The first use in a tenant may need an admin to consent.
 
-    Exit codes: 0 = report written (whatever it found), 1 = failed or no addresses.
+    Exit codes: 0 = report written (whatever it found), 1 = failed, no addresses, or
+    the mailbox types could not be read (the rest of the report is still written).
 
 .EXAMPLE
     & '.\Get Account Status by Email Address.ps1'
@@ -75,7 +98,7 @@
     & '.\Get Account Status by Email Address.ps1' -CsvPath C:\Temp\users.csv -TenantId contoso.com
 
 .EXAMPLE
-    & '.\Get Account Status by Email Address.ps1' -All -TenantId contoso.com
+    & '.\Get Account Status by Email Address.ps1' -All -MailboxType -TenantId contoso.com
 
 .EXAMPLE
     & '.\Get Account Status by Email Address.ps1' -Email jane@contoso.com, bob@contoso.com
@@ -86,9 +109,13 @@ param(
     [string]$CsvPath,
     [string]$EmailColumn,
     [switch]$All,
+    [switch]$MailboxType,
     [string]$TenantId,
     [string]$OutputPath,
-    [switch]$UseDeviceCode
+    [switch]$UseDeviceCode,
+    [string]$ExchangeWorkerFile,
+    [string]$ExchangeAccount,
+    [string]$ExchangeOrganization
 )
 
 $ErrorActionPreference = 'Stop'
@@ -139,6 +166,43 @@ $FreeLicenses = @('POWER_BI_STANDARD', 'FLOW_FREE', 'POWERAPPS_VIRAL', 'POWERAPP
 $Addresses = New-Object System.Collections.Generic.List[string]
 $Seen      = @{}
 $Ignored   = New-Object System.Collections.Generic.List[string]
+
+# ------------------------------------------------------------------------------
+# Exchange worker (second process, started by Get-MailboxTypeMap)
+# ------------------------------------------------------------------------------
+if ($ExchangeWorkerFile) {
+    try {
+        if (-not (Get-Module -ListAvailable -Name ExchangeOnlineManagement | Where-Object { $_.Version -ge [Version]'3.0' })) {
+            Write-Host 'Installing ExchangeOnlineManagement for the current user...'
+            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+            Install-Module -Name ExchangeOnlineManagement -Scope CurrentUser -Force -AllowClobber
+        }
+        Import-Module ExchangeOnlineManagement -MinimumVersion 3.0
+
+        $connectArgs = @{ ShowBanner = $false }
+        $available = (Get-Command Connect-ExchangeOnline).Parameters
+        if ($UseDeviceCode -and $available.ContainsKey('Device')) {
+            $connectArgs.Device = $true
+        } else {
+            if ($ExchangeAccount) { $connectArgs.UserPrincipalName = $ExchangeAccount }
+            # Avoids sign-in failures in elevated or non-standard terminals (3.7.2+)
+            if ($available.ContainsKey('DisableWAM')) { $connectArgs.DisableWAM = $true }
+        }
+        if ($ExchangeOrganization) { $connectArgs.DelegatedOrganization = $ExchangeOrganization }
+        Connect-ExchangeOnline @connectArgs | Out-Host
+
+        Write-Host 'Reading mailboxes...'
+        Get-EXOMailbox -ResultSize Unlimited |
+            Select-Object ExternalDirectoryObjectId, RecipientTypeDetails |
+            Export-Csv -LiteralPath $ExchangeWorkerFile -NoTypeInformation -Encoding UTF8
+        try { Disconnect-ExchangeOnline -Confirm:$false | Out-Null } catch { Write-Verbose 'Already signed out.' }
+        exit 0
+    }
+    catch {
+        Write-Host "Exchange Online: $($_.Exception.Message)" -ForegroundColor Red
+        exit 1
+    }
+}
 
 # ------------------------------------------------------------------------------
 # Reading the list
@@ -282,8 +346,38 @@ function Get-LicenseSummary {
     New-Object PSObject -Property @{ State = $state; Names = (($names | Sort-Object) -join '; ') }
 }
 
+# Returns object ID -> mailbox type, read from Exchange Online in a second process.
+function Get-MailboxTypeMap {
+    param([string]$Account, [string]$Organization, $Users)
+    $names = @{ UserMailbox = 'User'; SharedMailbox = 'Shared'; RoomMailbox = 'Room'; EquipmentMailbox = 'Equipment' }
+    $file = Join-Path ([IO.Path]::GetTempPath()) "mailboxes-$([guid]::NewGuid()).csv"
+    $exe = Join-Path $PSHOME $(if ($PSVersionTable.PSVersion.Major -ge 6) { 'pwsh.exe' } else { 'powershell.exe' })
+    $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-ExchangeWorkerFile', $file)
+    if ($Account)       { $arguments += @('-ExchangeAccount', $Account) }
+    if ($Organization)  { $arguments += @('-ExchangeOrganization', $Organization) }
+    if ($UseDeviceCode) { $arguments += '-UseDeviceCode' }
+    try {
+        & $exe $arguments | Out-Host
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $file)) { throw 'the Exchange Online lookup failed' }
+        $map = @{}
+        foreach ($row in @(Import-Csv -LiteralPath $file)) {
+            if (-not $row.ExternalDirectoryObjectId) { continue }
+            $type = [string]$row.RecipientTypeDetails
+            $map[$row.ExternalDirectoryObjectId] = if ($names.ContainsKey($type)) { $names[$type] } else { $type }
+        }
+    }
+    finally { if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force } }
+
+    # Object IDs are unique, so no overlap at all means two different tenants.
+    if ($map.Count -gt 0 -and @($Users | Where-Object { $map.ContainsKey([string]$_['id']) }).Count -eq 0) {
+        throw 'the Exchange Online sign-in went to a different tenant'
+    }
+    return $map
+}
+
 function New-ReportRow {
-    param([string]$Address, $User, [string]$Account, $Skus, [string[]]$Problems)
+    param([string]$Address, $User, [string]$Account, $Skus, [string[]]$Problems, $MailboxTypes)
+    $mailbox = ''
     $signIn = ''; $licensed = ''; $licenses = ''; $upn = ''; $displayName = ''; $userType = ''
     $issues = @($Problems | Where-Object { $_ })
     if ($User) {
@@ -296,11 +390,22 @@ function New-ReportRow {
         $summary = Get-LicenseSummary $User $Skus
         $licensed = $summary.State
         $licenses = $summary.Names
-        if ($signIn -eq 'Blocked') { $issues += 'Sign-in blocked' }
-        switch ($licensed) {
-            'No'        { $issues += 'Not licensed' }
-            'Free only' { $issues += 'Only free licenses' }
-            'Expired'   { $issues += 'License expired' }
+        $mailbox = 'Not checked'
+        if ($null -ne $MailboxTypes) {
+            $mailbox = if ($MailboxTypes.ContainsKey([string]$User['id'])) { $MailboxTypes[[string]$User['id']] } else { 'None' }
+        }
+        if (@('Shared', 'Room', 'Equipment') -contains $mailbox) {
+            # Blocked and unlicensed is the normal setup for these.
+            if ($signIn -eq 'Enabled' -and ($mailbox -eq 'Shared' -or $licensed -ne 'Yes')) {
+                $issues += "$mailbox mailbox with sign-in enabled"
+            }
+        } else {
+            if ($signIn -eq 'Blocked') { $issues += 'Sign-in blocked' }
+            switch ($licensed) {
+                'No'        { $issues += 'Not licensed' }
+                'Free only' { $issues += 'Only free licenses' }
+                'Expired'   { $issues += 'License expired' }
+            }
         }
     }
     [PSCustomObject]@{
@@ -308,6 +413,7 @@ function New-ReportRow {
         Account     = $Account
         SignIn      = $signIn
         Licensed    = $licensed
+        MailboxType = $mailbox
         Result      = $(if ($issues.Count) { $issues -join '; ' } else { 'OK' })
         Licenses    = $licenses
         DisplayName = $displayName
@@ -329,6 +435,9 @@ try {
     if (-not $All -and -not $listGiven) {
         Read-AddressList
         if ($Addresses.Count -eq 0 -and $Ignored.Count -eq 0) { $All = $true }
+        if (-not $MailboxType -and ($All -or $Addresses.Count -gt 0)) {
+            $MailboxType = (Read-Host 'Also check mailbox types, such as shared? Needs a second sign-in [y/N]') -match '^\s*(y|yes)\s*$'
+        }
     }
 
     if ($Ignored.Count) {
@@ -369,6 +478,22 @@ try {
     Write-Host 'Reading accounts...'
     $select = 'id,displayName,userPrincipalName,mail,proxyAddresses,accountEnabled,assignedLicenses,userType'
     $allUsers = @(Get-GraphList "$GraphUrl/users?`$select=$select&`$top=999")
+    $mailboxTypes = $null
+    if ($MailboxType) {
+        # An account from outside this tenant (partner access) must name the customer.
+        $account = [string](Get-MgContext).Account
+        $organization = ''
+        if ($account -and $domains -notcontains ($account -split '@')[-1]) {
+            $organization = [string]@($org['verifiedDomains'] | Where-Object { $_['isInitial'] } | ForEach-Object { $_['name'] })[0]
+        }
+        Write-Host 'Sign in again, for Exchange Online...'
+        try { $mailboxTypes = Get-MailboxTypeMap $account $organization $allUsers }
+        catch {
+            $exitCode = 1
+            Write-Warning "Mailbox types are missing from this report: $($_.Exception.Message)"
+        }
+    }
+
     $activeIndex = @{}
     $deletedIndex = @{}
     $deletedNote = $null
@@ -386,14 +511,14 @@ try {
     $report = @(if ($All) {
         foreach ($user in ($allUsers | Sort-Object { [string]$_['userPrincipalName'] })) {
             $address = if ($user['mail']) { [string]$user['mail'] } else { [string]$user['userPrincipalName'] }
-            New-ReportRow $address $user 'Active' $skus @()
+            New-ReportRow $address $user 'Active' $skus @() $mailboxTypes
         }
     } else { foreach ($address in $Addresses) {
         $lookup = $address.ToLowerInvariant()
         if ($activeIndex.ContainsKey($lookup)) {
             $users = @($activeIndex[$lookup])
             $note = if ($users.Count -gt 1) { "Address is on $($users.Count) accounts" } else { $null }
-            foreach ($user in $users) { New-ReportRow $address $user 'Active' $skus @($note) }
+            foreach ($user in $users) { New-ReportRow $address $user 'Active' $skus @($note) $mailboxTypes }
         }
         elseif ($deletedIndex.ContainsKey($lookup)) {
             foreach ($user in @($deletedIndex[$lookup])) {
@@ -408,7 +533,9 @@ try {
         }
     } })
 
-    $report | Format-Table Email, Account, SignIn, Licensed, Result -AutoSize -Wrap | Out-Host
+    $columns = @('Email', 'Account', 'SignIn', 'Licensed', 'Result')
+    if ($null -ne $mailboxTypes) { $columns = @('Email', 'Account', 'SignIn', 'Licensed', 'MailboxType', 'Result') }
+    $report | Format-Table $columns -AutoSize -Wrap | Out-Host
 
     if (-not $OutputPath) {
         $safeName = $tenantName -replace '[\\/:*?"<>|\[\]]', ''

@@ -8,6 +8,7 @@ All notable changes to this repository are documented here. Entries are grouped 
 
 - **New script.** Checks email addresses against a tenant through Microsoft Graph (read-only) and reports account (active, deleted, not found), sign-in (enabled, blocked) and license (yes, free only, expired, no), on screen and as a CSV in `C:\Temp`. Addresses can be typed, pasted, passed with `-Email` or read from a CSV. With no list (Enter at the prompt, or `-All`) it reports every account.
 - **Matching** is by sign-in name, primary email or any alias. An address whose domain is not in the tenant is flagged, in case of a sign-in to the wrong tenant. Each run signs in fresh, so a session left open for another customer is not reused.
+- **Mailbox types** (`-MailboxType`, or answer yes at the prompt) come from Exchange Online with a second sign-in. Shared, room and equipment mailboxes are then OK when blocked and unlicensed, and a shared mailbox with sign-in enabled is flagged. The lookup runs in a second PowerShell process, since the Graph and Exchange modules can conflict, and is rejected if it reached a different tenant.
 - **Tested** in Windows PowerShell 5.1 and PowerShell 7 against a simulated tenant with made-up accounts. Not yet run against a real tenant.
 
 ### Windows/Applications - Install 1Password Browser Extension.ps1
