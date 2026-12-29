@@ -4,6 +4,13 @@ All notable changes to this repository are documented here. Entries are grouped 
 
 ## 2026-12-29
 
+### Windows/Applications - Install 1Password Browser Extension.ps1
+
+- **Added to the library**, adapted from a script whose original author is unknown (no match on the web or GitHub). Force-installs and pins 1Password in Chrome, Edge, Brave and Firefox through each browser's machine-wide `ExtensionSettings` policy.
+- **Brought up to CONTRIBUTING:** help block, Administrator check, exit codes, and PowerShell 2.0 support (it used .NET 4's `IsNullOrWhiteSpace` and the JSON cmdlets).
+- **Changed:** an existing `ExtensionSettings` value that is not valid JSON is now left alone and reported (exit 1). The original overwrote it, losing other extensions' settings. An existing REG_MULTI_SZ value keeps its type, and one browser failing no longer stops the others.
+- **Tested** together with the removal script in Windows PowerShell 5.1 (64- and 32-bit) and PowerShell 7, and with the PowerShell 2.0 JSON fallback forced under 5.1, against a test registry key. Not yet run against real browsers, from NinjaOne, or on PowerShell 2.0.
+
 ### Windows/Applications - Remove 1Password Browser Extension.ps1
 
 - **New script.** Undoes a registry-based deployment of the 1Password extension in Chrome, Edge, Brave and Firefox: force-install and allow lists, `ExtensionSettings` (subkeys or a JSON value), `3rdparty` settings and non-policy `Extensions` keys, in HKLM and signed-in users' hives. Entries for other extensions are kept. The extension IDs match `Mac/MDM Custom Payloads/1Password Extension.plist`.

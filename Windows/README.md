@@ -40,6 +40,7 @@ Scripts are organized into subfolders by function. For guidance on downloading a
 | [Disable Edge Copilot Page Context.ps1](Applications/Disable%20Edge%20Copilot%20Page%20Context.ps1) | Blocks Edge Copilot from reading page content (Entra profiles) via the EdgeEntraCopilotPageContext and CopilotPageContext policies |
 | [Get Application Version.ps1](Applications/Get%20Application%20Version.ps1) | Reports the installed version of a specified application |
 | [Get Datto Cloud Continuity Logs.ps1](Applications/Get%20Datto%20Cloud%20Continuity%20Logs.ps1) | Retrieves Datto Cloud Continuity agent logs for diagnostics |
+| [Install 1Password Browser Extension.ps1](Applications/Install%201Password%20Browser%20Extension.ps1) | Force-installs and pins the 1Password extension in Chrome, Edge, Brave and Firefox through the `ExtensionSettings` policy; other extensions are kept. Undo with `Remove 1Password Browser Extension.ps1` |
 | [Install AnyConnect.bat](Applications/Install%20AnyConnect.bat) | Installs Cisco AnyConnect VPN client |
 | [Install AnyDesk.ps1](Applications/Install%20AnyDesk.ps1) | Silently installs AnyDesk remote access |
 | [Install BitDefender GravityZone.ps1](Applications/Install%20BitDefender%20GravityZone.ps1) | Installs the BitDefender GravityZone endpoint agent |
