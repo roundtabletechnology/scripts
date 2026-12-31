@@ -4,6 +4,13 @@ All notable changes to this repository are documented here. Entries are grouped 
 
 ## 2026-12-31
 
+### Mac/OS - Get Battery Health.sh
+
+- **New script.** Mac version of the Windows script below, for macOS 15 to 27 on Apple silicon and Intel. Writes the same kind of value to the same `batteryStatus` field (override with `NINJA_FIELD_NAME`), and prints computer, battery and UPS details.
+- **Uses Apple's own figures** (Maximum Capacity and Condition, as in System Settings) from `system_profiler`. If macOS recommends battery service, the rating is Replace whatever the percentage.
+- **macOS 27** moved the battery values in `ioreg` into a nested entry. The mAh figures and the fallback percentage read both the old and new layouts.
+- **Tested** with simulated command output in Bash 3.2 and 5 on Linux: both `ioreg` layouts, Intel, service recommended, no battery, UPS, virtual machine and failures. Not yet run on a real Mac or from NinjaOne.
+
 ### Windows/OS/Reporting - Get Battery Health.ps1
 
 - **New script.** Compares each built-in battery's capacity now with its design capacity and rates it Good (80% or more), Fair (60-79%) or Replace (below 60%). Writes a short status such as `Good - 87% (212 cycles)` to the `batteryStatus` text field (override with `NINJA_FIELD_NAME`), and prints computer, battery and charge details.
