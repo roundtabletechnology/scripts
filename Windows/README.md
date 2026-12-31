@@ -142,6 +142,7 @@ Scripts are organized into subfolders by function. For guidance on downloading a
 | [Audit Server Environment.ps1](OS/Reporting/Audit%20Server%20Environment.ps1) | Inventories a server's OS, roles, hardware, and configuration |
 | [Capture Webcam Image.ps1](OS/Reporting/Capture%20Webcam%20Image.ps1) | Captures a still image from the device webcam (for asset verification or theft recovery) |
 | [Check Windows 11 Upgrade Capability.ps1](OS/Reporting/Check%20Windows%2011%20Upgrade%20Capability.ps1) | Checks whether the device meets Windows 11 hardware requirements |
+| [Get Battery Health.ps1](OS/Reporting/Get%20Battery%20Health.ps1) | Rates laptop batteries of any brand by remaining capacity (e.g. `Good - 87% (212 cycles)`, `Replace - 48%`) or reports `No battery`; a UPS is noted but not rated. Writes to NinjaOne `batteryStatus` field and prints computer and battery details |
 | [Get Disk SMART Status.bat](OS/Reporting/Get%20Disk%20SMART%20Status.bat) | Reports SMART health status for all physical drives |
 | [Get Files by Type.ps1](OS/Reporting/Get%20Files%20by%20Type.ps1) | Searches a path for files matching a specified extension |
 | [Get Folder Sizes.ps1](OS/Reporting/Get%20Folder%20Sizes.ps1) | Reports disk usage by folder under a specified root path |

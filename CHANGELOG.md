@@ -2,6 +2,15 @@
 
 All notable changes to this repository are documented here. Entries are grouped by date where commit history allows, otherwise by theme.
 
+## 2026-12-31
+
+### Windows/OS/Reporting - Get Battery Health.ps1
+
+- **New script.** Compares each built-in battery's capacity now with its design capacity and rates it Good (80% or more), Fair (60-79%) or Replace (below 60%). Writes a short status such as `Good - 87% (212 cycles)` to the `batteryStatus` text field (override with `NINJA_FIELD_NAME`), and prints computer, battery and charge details.
+- **Any brand.** Reads Windows' own battery report (`powercfg`), falling back to WMI on Windows 7 or when the report lists no batteries.
+- **No battery is not a failure** (exit 0). The value says when the device is a laptop (battery removed, disconnected or dead), a virtual machine, or has a UPS attached. A UPS is never rated.
+- **Tested** in Windows PowerShell 5.1 (64- and 32-bit) and PowerShell 7 on a Dell Latitude 5540, and with simulated data for multiple batteries, missing capacity, a UPS, a virtual machine and failures. Not yet run from NinjaOne, on PowerShell 2.0, on other brands, or with a real UPS.
+
 ## 2026-12-29
 
 ### Microsoft 365/Reporting - Get Account Status by Email Address.ps1
